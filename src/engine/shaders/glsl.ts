@@ -142,7 +142,8 @@ export function parseAttributes(text: string): Attribute[] {
  *   [expose, toggle] uniform float strobe;      // attributes may also sit on the same line
  *
  * Attributes: expose, range(min,max), default(...), step(s), color, toggle, options(...),
- * label("..."), header("..."), tooltip("..."), unit("°"). Uniforms without [expose] get no control.
+ * label("..."), header("..."), tooltip("..."), unit("°"), curve("name") (on vec2 points: drawn
+ * as one tone-curve widget). Uniforms without [expose] get no control.
  */
 export function parseUniforms(code: string): UniformDecl[] {
   const out: UniformDecl[] = [];
@@ -210,6 +211,9 @@ export function parseUniforms(code: string): UniformDecl[] {
           break;
         case 'unit':
           decl.unit = strs[0];
+          break;
+        case 'curve':
+          if (type === 'vec2') decl.curve = strs[0] ?? 'curve';
           break;
       }
     }

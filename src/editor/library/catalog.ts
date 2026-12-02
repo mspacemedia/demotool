@@ -33,7 +33,9 @@ export interface LibItem {
 
 /** Effect groups (same as the manual's list). */
 const FX_GROUP: Record<string, string> = {
-  bloom: 'Look', grade: 'Look', vignette: 'Look', grain: 'Look', duotone: 'Look', outerglow: 'Look', film: 'Look', anamorphic: 'Look', lut: 'Look',
+  bloom: 'Look', vignette: 'Look', grain: 'Look', outerglow: 'Look', film: 'Look', anamorphic: 'Look',
+  grade: 'Colour', lut: 'Colour', duotone: 'Colour', levels: 'Colour', curves: 'Colour', invert: 'Colour', huesat: 'Colour', colourbalance: 'Colour',
+  channelmixer: 'Colour', gradientmap: 'Colour', posterise: 'Colour', threshold: 'Colour', brightcontrast: 'Colour',
   kuwahara: 'Stylise', riso: 'Stylise',
   crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
   blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
@@ -45,7 +47,7 @@ const FX_GROUP: Record<string, string> = {
   merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',

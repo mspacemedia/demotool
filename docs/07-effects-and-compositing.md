@@ -4,10 +4,22 @@
 Effects are shader nodes that take an image on `iChannel0` and output a changed one. Add them with **+ Add effect** in the Outliner, which puts them on top of the chain, or with **+ Add node** in the Graph.
 
 Available effects:
-- **Look:** bloom, colour grade, vignette, film grain, duotone, outer glow, and:
+- **Look:** bloom, vignette, film grain, outer glow, and:
   - **Film emulation:** a film stock (warm negative, cool slide, bleach bypass, cross-processed, black & white), **halation** (the red-orange glow film gets around highlights), gate weave, flicker, grain that is strongest in the midtones, and dust and scratches. Weave, flicker, grain and dust change **film fps** times a second (24 by default).
   - **Anamorphic flare:** long horizontal streaks from lights brighter than **threshold**, like a widescreen lens. **keep colour** chooses between the classic blue streak and the light's own colour; **ghosts** add lens reflections mirrored through the centre.
-  - **LUT:** a colour grade from a lookup table. See [LUTs](#luts).
+- **Colour:** colour grade, duotone, LUT ([LUTs](#luts)), and:
+  - **Levels:** input black and white, midtones (gamma), output black and white, plus offsets for red, green and blue.
+  - **Curves:** tone curves for RGB, red, green and blue, five points each. Drag the points in the Inspector; the other curves show faintly behind the one you edit. **RGB curve on** *Brightness only* changes contrast without shifting colours. Every point is a normal control, so **◇** above the curve keys all its points at the playhead, and the points listed under the curve each have their own keys and modulators.
+  - **Invert:** negative, brightness only (keeps the colours), opposite hues, or one channel (red, green, blue or alpha).
+  - **Hue / saturation:** shift hue, saturation and lightness everywhere, or switch on **limit range** to change only colours near a **centre hue** (**show range** shows which). **Colourise** paints everything in one colour, keeping the lightness.
+  - **Colour balance:** a colour each for shadows, midtones and highlights (grey = no change), with temperature and tint.
+  - **Channel mixer:** build red, green and blue from the input's channels: swap channels, false colour, or a custom black & white (**monochrome**).
+  - **Gradient map:** brightness becomes a colour from a gradient of 2–5 stops. **shift** slides it (with **cycle** for colour cycling), **hard steps** gives flat bands.
+  - **Posterise:** fewer levels per channel or in brightness only, with optional ordered dither.
+  - **Threshold:** two colours split at a level; the bass can lower the level.
+  - **Brightness / contrast:** brightness, contrast, saturation and vibrance (boosts dull colours more than colourful ones).
+
+  All colour effects pass the input's alpha through, so a keyed or Render 3D layer can be corrected before it is merged.
 - **Retro:** CRT, VHS tape, retro dither (Bayer, 1-bit or palettes), halftone, ASCII text mode, pixelate.
 - **Glitch and motion:** glitch, RGB split, zoom blur, wave displace, feedback trails, and:
   - **Heat haze:** rising, shimmering refraction. **area** puts it everywhere, in a band rising from the bottom (**reach**), or above bright areas, which count as hot. **direction** turns the whole effect (90 = rising). **show area** tints where it acts.

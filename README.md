@@ -241,6 +241,7 @@ Add them with **Add effect** (they are applied in order and can be reordered):
 - sine scroller, bloom, RGB split, film grain, vignette, glitch, CRT, colour grade, feedback trails, kaleidoscope, pixelate, mirror
 - retro dither (Bayer, 1-bit or limited palettes), VHS tape, zoom blur, neon edges, halftone, beat strobe/invert, wave displace, duotone, ASCII text mode
 - blur (Gaussian, motion, tilt-shift, lens), sharpen / clarity, film emulation (stocks, halation, gate weave, grain, dust), anamorphic flare, LUT (.cube or PNG), heat haze, pixel sort, painterly (Kuwahara), riso print, grow / shrink (morphology), chroma key
+- colour: levels, curves (draggable tone curves), invert, hue / saturation, colour balance, channel mixer, gradient map, posterise, threshold, brightness / contrast
 - time effects that read past frames: slit scan, time displacement, motion blur / echo, optical flow, datamosh
 
 ## Sine scroller

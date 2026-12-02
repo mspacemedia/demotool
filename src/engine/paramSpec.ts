@@ -21,6 +21,8 @@ export interface ParamSpec {
   /** shown with a log-scale slider (e.g. filter frequencies) */
   log?: boolean;
   unit?: string;
+  /** a vec2 point of a tone curve: consecutive points with the same name are drawn as one curve widget */
+  curve?: string;
 }
 
 /** Shorthand for declaring built-in node params. */

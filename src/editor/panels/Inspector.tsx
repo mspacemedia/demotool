@@ -11,6 +11,7 @@ import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useTime } from '../hooks';
 import { keyTimeNow, scopeTimeOffset } from '../keyTime';
 import { engine } from '../runtime';
+import { curveGroups, ToneCurveWidget } from './ToneCurveWidget';
 
 type KeyState = 'none' | 'automated' | 'keyed';
 
@@ -450,6 +451,53 @@ function LinkChip({ project, node }: { project: Project; node: GraphNode }) {
   );
 }
 
+/** A run of tone-curve points (`[expose, curve("name")]` vec2s): one draggable widget, points listed below it. */
+function CurveRun({ scope, node, specs, resolved }: { scope: string; node: GraphNode; specs: ParamSpec[]; resolved: Record<string, number[]> }) {
+  const liveEdit = useContext(LiveEditContext);
+  const [active, setActive] = useState(0);
+  const project = useEditor((s) => s.project);
+  const selectedClipId = useEditor((s) => s.selectedClipId);
+  const t = useTime(10);
+  const keyT = t - scopeTimeOffset(project, scope, t, selectedClipId);
+  const groups = curveGroups(specs);
+  const g = groups[Math.min(active, groups.length - 1)];
+  const value = (sp: ParamSpec) => liveEdit?.get(node.id, sp.name) ?? resolved[sp.name] ?? sp.default;
+  const states = g.specs.map((sp) => keyState(project, scope, node.id, sp, keyT));
+  const keyed = states.includes('keyed') ? 'keyed' : states.includes('automated') ? 'automated' : 'none';
+  const onSet = (sp: ParamSpec, v: number[]) => (liveEdit ? liveEdit.set(node.id, sp.name, v) : useEditor.getState().setParam(node.id, sp.name, v, keyTimeNow(scope)));
+  const onKey = () => {
+    // all points together: remove the keys at the playhead if there are any, otherwise key every point
+    const { toggleKey } = useEditor.getState();
+    beginGesture();
+    g.specs.forEach((sp, i) => {
+      if ((keyed === 'keyed') === (states[i] === 'keyed')) toggleKey(scope, node.id, sp.name, keyTimeNow(scope), value(sp));
+    });
+    endGesture();
+  };
+  return (
+    <>
+      <ToneCurveWidget groups={groups} active={active} onActive={setActive} value={value} onSet={onSet} keyed={keyed} onKey={liveEdit ? () => {} : onKey} />
+      <details className="tone-points">
+        <summary>{g.name} points</summary>
+        {g.specs.map((sp) => (
+          <ParamControl key={sp.name} scope={scope} node={node} spec={sp} value={resolved[sp.name] ?? sp.default} />
+        ))}
+      </details>
+    </>
+  );
+}
+
+/** Group a section's specs: tone-curve points that follow each other become one item. */
+function withCurveRuns(specs: ParamSpec[]): (ParamSpec | ParamSpec[])[] {
+  const out: (ParamSpec | ParamSpec[])[] = [];
+  for (const sp of specs) {
+    const last = out[out.length - 1];
+    if (sp.curve && Array.isArray(last)) last.push(sp);
+    else out.push(sp.curve ? [sp] : sp);
+  }
+  return out;
+}
+
 /** Split specs into sections at each header (params before the first header form an untitled section). */
 function groupSpecs(specs: ParamSpec[]): { title: string; specs: ParamSpec[] }[] {
   const out: { title: string; specs: ParamSpec[] }[] = [];
@@ -531,9 +579,13 @@ export function NodeParams({ project, scope, node }: { project: Project; scope: 
       )}
       {groupSpecs(specs).map((g, i) => (
         <ParamGroup key={g.title || `_${i}`} title={g.title} nodeType={node.type}>
-          {g.specs.map((spec) => (
-            <ParamControl key={spec.name} scope={scope} node={node} spec={spec} value={resolved[spec.name] ?? spec.default} />
-          ))}
+          {withCurveRuns(g.specs).map((item) =>
+            Array.isArray(item) ? (
+              <CurveRun key={item[0].name} scope={scope} node={node} specs={item} resolved={resolved} />
+            ) : (
+              <ParamControl key={item.name} scope={scope} node={node} spec={item} value={resolved[item.name] ?? item.default} />
+            ),
+          )}
         </ParamGroup>
       ))}
       {specs.length > 0 && !liveEdit && <p className="muted small">◇ static · ◈ animated · ◆ key at playhead. Editing an animated value keys it at the playhead. Click an animated name to open its curve.</p>}

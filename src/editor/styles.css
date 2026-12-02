@@ -457,3 +457,19 @@ button.primary:hover { background: #7d5ce8; }
 .lib-empty { padding: 30px; text-align: center; }
 .lib-foot { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-open { white-space: nowrap; }
+
+/* tone curves (Curves effect) */
+.tone-curve { margin: 4px 0 2px; }
+.tone-curve-bar { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+.tone-tab { padding: 1px 8px; font-size: 11px; background: transparent; border: 1px solid var(--line); border-radius: 10px; }
+.tone-tab.on { background: #2a2d36; border-color: currentColor; }
+.tone-reset { margin-left: auto; padding: 0 6px; background: transparent; border: none; color: var(--muted); }
+.tone-curve-svg { width: 100%; max-width: 260px; aspect-ratio: 1; display: block; touch-action: none; user-select: none; }
+.tone-bg { fill: #0b0c0f; stroke: var(--line); }
+.tone-grid line { stroke: #ffffff12; }
+.tone-diag { stroke: #ffffff22; stroke-dasharray: 3 3; }
+.tone-other { fill: none; stroke-width: 1; opacity: 0.35; }
+.tone-line { fill: none; stroke-width: 2; }
+.tone-pt { fill: #15161b; stroke-width: 2; cursor: grab; }
+.tone-pt:hover { fill: #333846; }
+.tone-points summary { font-size: 11px; color: var(--muted); cursor: pointer; margin: 2px 0 4px; }
