@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { BODY, COLLIDER } from '../graph/graph';
 import { paramPath, type GraphNode, type Project, type Scene, type ParamValues } from '../project';
 import type { ObjectRuntime } from '../render/objects';
+import { fieldForce, type Field } from '../fields';
 import type { Rapier } from './rapier';
 
 export const PHYSICS_HZ = 120;
@@ -38,6 +39,8 @@ export interface PhysicsHost {
   paramsAt(node: GraphNode, t: number): ParamValues;
   /** pose the objects as they are at scene time t (updates their three.js objects) */
   poseAt(objects: PhysicsObject[], t: number): void;
+  /** fields wired into the Render 3D, as they are at scene time t (their push / attract move the bodies) */
+  fieldsAt?(t: number): Field[];
 }
 
 interface Body {
@@ -342,6 +345,8 @@ export class PhysicsSim {
     }
     const euler = new THREE.Euler();
     const q = new THREE.Quaternion();
+    const fields = host.fieldsAt?.(t).filter((f) => f.forces) ?? [];
+    const force = new THREE.Vector3();
     for (const b of this.bodies) {
       if (b.kind === BODY.static) continue;
       const rb = world.getRigidBody(b.handle);
@@ -362,6 +367,14 @@ export class PhysicsSim {
       if (push[0] || push[1] || push[2]) {
         const m = rb.mass();
         rb.addForce({ x: push[0] * m, y: push[1] * m, z: push[2] * m }, true);
+      }
+      if (fields.length) {
+        const at = rb.translation();
+        fieldForce(fields, at.x, at.y, at.z, force);
+        if (force.x || force.y || force.z) {
+          const m = rb.mass();
+          rb.addForce({ x: force.x * m, y: force.y * m, z: force.z * m }, true);
+        }
       }
       if (this.animated.has(b.node.id)) {
         const damping = num(p, 'damping', 0.05);

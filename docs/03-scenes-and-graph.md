@@ -41,6 +41,8 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **image** | a picture (a texture) | Shader → Output |
 | **object** | a 3D object | 3D Text → Render 3D |
 | **camera** | a camera | Camera → Render 3D |
+| **field** (cyan) | a field's shape and effects | Field → Array, Particles or Render 3D |
+| **value** (yellow) | a control value | LFO → Combine |
 
 - **Connect:** drag from an output port (right) to an input port (left).
 - **Disconnect:** right-click a wire, double-click it, or hover it and click **×**.
@@ -55,13 +57,13 @@ Ports are coloured by type, and a wire only connects matching colours:
 |---|---|
 | **Shader** | A GLSL fragment shader; any of the presets, or your own code. Inputs `iChannel0–3` take other images. Effects are shader nodes too. |
 | **Image** | A picture from Assets (PNG, JPG, WebP, GIF, AVIF, or HDR / EXR). `.cube` colour LUTs import as images too, for the LUT effect. See [Image node](#image-node). |
-| **Render 3D** | Renders the 3D objects wired into it through a camera, with lights, fog and tone mapping. Its alpha marks where objects are, which is useful as a mask. |
+| **Render 3D** | Renders the 3D objects wired into it through a camera, with lights, fog and tone mapping. Its alpha marks where objects are, which is useful as a mask. Its extra outputs (depth, normal, id, emission, motion) feed the [3D pass effects](07-effects-and-compositing.md#3d-pass-effects). |
 | **Scene Output** | The finished picture of *another* scene, e.g. as a background or texture |
 | **Bloom** | Glow around bright areas |
 | **Merge layers** | Stacks up to four images with blend modes. See [compositing](07-effects-and-compositing.md#merge-layers). |
 | **Scroller** | Classic sine text scroller over its input |
 
-**3D nodes:** Camera, Light, Mesh, 3D Text, Model. See [3D scenes](05-3d.md).
+**3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field. See [3D scenes](05-3d.md).
 
 **Signal nodes** (yellow): control values, not pictures: frequency band, envelope, sample & hold, step sequencer, Euclidean rhythm, LFO, combine, MIDI and OSC input. They drive params through the ∿ modulator (source *Signal node*), and the yellow **value** ports wire signals into Combine. See [signal nodes](08-animation.md#signal-nodes).
 

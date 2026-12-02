@@ -148,6 +148,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:light', '3D', 'Light', 'Directional, point, spot, ambient or hemisphere', '☀', NODE_ICON.d3);
   node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
   node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
+  node('type:field', '3D', 'Field', 'A shape that moves, turns, scales or colours Array copies and particles inside it, or pushes them (wire it into their fields input)', '◌', NODE_ICON.d3);
   // signals: control values that drive params (pick them in a param's ∿ modulator: Signal node)
   node('type:sigBand', 'Signals', 'Frequency band', 'Level of any Hz range of the music, with release', '▁▃▇', NODE_ICON.signal);
   node('type:sigEnvelope', 'Signals', 'Envelope', 'Attack, hold and decay on beats, bars, hits or a band threshold', '⋀', NODE_ICON.signal);

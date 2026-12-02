@@ -58,8 +58,19 @@ function DemoEdge(props: EdgeProps) {
 }
 const edgeTypes = { demo: DemoEdge };
 
-const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣' };
+/** A new Field acts on the node that was selected (Array, Particles, or a Render 3D for physics), else on the only Array / Particles. */
+function wireField(scene: Scene, prevId: string | null) {
+  const st = useEditor.getState();
+  const field = st.selectedNodeId;
+  if (!field) return;
+  const takers = scene.graph.nodes.filter((n) => n.type === 'array' || n.type === 'particles');
+  const prev = scene.graph.nodes.find((n) => n.id === prevId);
+  const target = prev && (prev.type === 'array' || prev.type === 'particles' || prev.type === 'render3d') ? prev : takers.length === 1 ? takers[0] : undefined;
+  if (target) st.connectPorts(scene.id, field, 'field', target.id, 'fields');
+}
+
+const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌' };
 
 type DemoData = { node: GraphNode; errors: number };
 type DemoNode = Node<DemoData, 'demo'>;
@@ -279,7 +290,11 @@ function GraphInner() {
     const p = flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
     const pos: [number, number] = [Math.round(p.x - 80), Math.round(p.y - 30)];
     const [kind, arg] = value.split(':');
-    if (kind === 'type') st.addNode(scene.id, arg, { pos });
+    if (kind === 'type') {
+      const prev = useEditor.getState().selectedNodeId;
+      st.addNode(scene.id, arg, { pos });
+      if (arg === 'field') wireField(scene, prev);
+    }
     else if (kind === 'preset') {
       const pr = presetByKey(arg);
       if (pr) st.addNode(scene.id, 'shader', { pos, name: pr.label, data: { code: pr.code, ...(pr.channels ? { channels: pr.channels } : {}) } });
@@ -288,6 +303,11 @@ function GraphInner() {
       const def = FX.find((f) => f.key === arg)!;
       if (def.nodeType) st.addNode(scene.id, def.nodeType, { pos, name: def.label });
       else st.addNode(scene.id, 'shader', { pos, name: def.label, data: fxNodeData(def, project.assets) });
+      // 3D pass effects: wire the scene's Render 3D outputs they read
+      const added = useEditor.getState().selectedNodeId;
+      const r3d = scene.graph.nodes.find((n) => n.type === 'render3d');
+      if (added && r3d) for (const [toPort, fromPort] of Object.entries(def.passes ?? {})) st.connectPorts(scene.id, r3d.id, fromPort, added, toPort);
+      for (const [k, v] of Object.entries(def.params ?? {})) if (added) st.setParam(added, k, v, 0);
     } else if (kind === 'scene') {
       st.addNode(scene.id, 'sceneRef', { pos, data: { sceneId: arg } });
     } else if (kind === 'image') {

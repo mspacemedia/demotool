@@ -24,7 +24,7 @@ export interface ViewUi {
 const DEG = Math.PI / 180;
 const AXES: Record<'x' | 'y' | 'z', THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const AXIS_COLOR = { x: 0xff4060, y: 0x80e040, z: 0x4090ff };
-const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles']);
+const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles', 'field']);
 
 interface Modal {
   op: 'G' | 'R' | 'S';
@@ -229,7 +229,7 @@ export class ViewController {
     const f = sel ? findNode(st.project, sel) : null;
     const type = f?.node.type ?? '';
     const p = sel ? engine.frameParams.get(sel) : undefined;
-    const inFrame = !!sel && (engine.frameObjects.has(sel) || engine.frameCameras.has(sel));
+    const inFrame = !!sel && (engine.frameObjects.has(sel) || engine.frameCameras.has(sel) || engine.frameFields.has(sel));
 
     // gizmo follows the selected object unless it is being dragged
     if (cam && inFrame && p && TRANSFORMABLE.has(type) && !this.modal && (type !== 'camera' || this.ui.mode === 'free')) {
@@ -270,6 +270,23 @@ export class ViewController {
         const m = new THREE.Mesh(LIGHT_GEO, id === sel ? LIGHT_MAT_SEL : LIGHT_MAT);
         m.position.fromArray(lp.position);
         m.scale.setScalar(cam.position.distanceTo(m.position) * 0.02);
+        this.lightMarkers.add(m);
+      }
+    }
+    // fields: their shape as a wireframe (sphere, box; a ramp shows as its box)
+    if (cam) {
+      for (const id of engine.frameFields) {
+        const fp = engine.frameParams.get(id);
+        if (!fp) continue;
+        const shape = Math.round(fp.shape?.[0] ?? 0);
+        if (shape === 5) continue; // everywhere
+        const m = new THREE.Mesh(shape === 0 || shape === 4 ? FIELD_SPHERE : FIELD_BOX, id === sel ? FIELD_MAT_SEL : FIELD_MAT);
+        const r = fp.rotation ?? [0, 0, 0];
+        const sc = fp.scale ?? [1.5, 1.5, 1.5];
+        const k = fp.scaleAll?.[0] ?? 1;
+        m.position.fromArray(fp.position ?? [0, 0, 0]);
+        m.rotation.set(r[0] * DEG, r[1] * DEG, r[2] * DEG);
+        m.scale.set(sc[0] * k, sc[1] * k, sc[2] * k);
         this.lightMarkers.add(m);
       }
     }
@@ -424,6 +441,7 @@ export class ViewController {
       if (d < bestD) (bestD = d), (best = id);
     };
     for (const id of engine.frameObjects.keys()) if (findNode(st.project, id)?.node.type === 'light') consider(id, engine.frameParams.get(id)?.position);
+    for (const id of engine.frameFields) consider(id, engine.frameParams.get(id)?.position ?? [0, 0, 0]);
     if (this.ui.mode === 'free') for (const id of engine.frameCameras.keys()) consider(id, engine.frameParams.get(id)?.position);
     if (!best) {
       const s = this.size();
@@ -753,5 +771,9 @@ export class ViewController {
 
 const snap = (v: number, step: number) => Math.round(v / step) * step;
 const LIGHT_GEO = new THREE.OctahedronGeometry(1, 0);
+const FIELD_SPHERE = new THREE.IcosahedronGeometry(1, 2);
+const FIELD_BOX = new THREE.BoxGeometry(1, 1, 1);
+const FIELD_MAT = new THREE.MeshBasicMaterial({ color: 0x4fc3d9, wireframe: true, transparent: true, opacity: 0.25, depthTest: false });
+const FIELD_MAT_SEL = new THREE.MeshBasicMaterial({ color: 0x4fc3d9, wireframe: true, transparent: true, opacity: 0.7, depthTest: false });
 const LIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffe070, wireframe: true, depthTest: false });
 const LIGHT_MAT_SEL = new THREE.MeshBasicMaterial({ color: 0xffa040, wireframe: true, depthTest: false });

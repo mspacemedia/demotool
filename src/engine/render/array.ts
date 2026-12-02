@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { ARRAY_MODE, MAX_ARRAY_COPIES } from '../graph/graph';
 import type { ParamValues } from '../project';
 import type { FrameCtx, ObjectRuntime } from './objects';
+import { fieldEffect, newEffect, type Field } from '../fields';
+import { deformOfMaterial } from './shaderProgram';
 
 const DEG = Math.PI / 180;
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
@@ -102,6 +104,14 @@ export class ArrayRuntime implements ObjectRuntime {
   private leafKey = '';
   private euler = new THREE.Euler();
   private q = new THREE.Quaternion();
+  /** fields wired into the Array (set by the engine before update) */
+  fields: Field[] = [];
+  private eff = newEffect();
+  private tints = new WeakMap<THREE.Group, THREE.Color | null>();
+  /** per-copy materials for tinted copies (made on first use, refreshed from the source each frame) */
+  private tintMats = new WeakMap<THREE.Object3D, THREE.Material>();
+  private allTintMats = new Set<THREE.Material>();
+  private tintVersion = new WeakMap<THREE.Material, number>();
 
   setSource(obj: THREE.Object3D | null, meshShape: number | null): void {
     this.source = obj;
@@ -128,6 +138,7 @@ export class ArrayRuntime implements ObjectRuntime {
       this.leafKey = '';
     }
 
+    this.fieldSpace = null;
     const layout = arrayLayout(p);
     this.ensureCopies(layout.length);
 
@@ -169,8 +180,56 @@ export class ArrayRuntime implements ObjectRuntime {
       c.quaternion.copy(L.quaternion).multiply(this.q.setFromEuler(this.euler));
       const sc = Math.pow(stepScale, i) * (1 + (hash01(i, 7, seed) - 0.5) * 2 * jScale) * grow;
       c.scale.setScalar(Math.max(1e-4, sc));
+      let tint: THREE.Color | null = null;
+      if (this.fields.length) tint = this.applyFields(c);
+      this.tints.set(c, tint);
       this.syncCopy(c);
     }
+  }
+
+  /** Move, turn, scale and tint one copy by the fields at its world position. Returns its tint (null = none). */
+  private applyFields(c: THREE.Group): THREE.Color | null {
+    if (!this.fieldSpace) {
+      this.object.updateMatrix();
+      this.fieldSpace = { m: this.object.matrix.clone(), inv: new THREE.Matrix3().setFromMatrix4(this.object.matrix).invert() };
+    }
+    const w = this.tmp.copy(c.position).applyMatrix4(this.fieldSpace.m);
+    const base = this.baseColour();
+    const e = fieldEffect(this.fields, w.x, w.y, w.z, this.eff, base ?? undefined);
+    c.position.add(e.offset.applyMatrix3(this.fieldSpace.inv));
+    if (e.rotate.x || e.rotate.y || e.rotate.z) c.quaternion.multiply(this.q.setFromEuler(this.euler.set(e.rotate.x * DEG, e.rotate.y * DEG, e.rotate.z * DEG)));
+    if (e.scale !== 1) c.scale.multiplyScalar(Math.max(1e-4, e.scale));
+    return e.tinted ? e.tint.clone() : null;
+  }
+  private fieldSpace: { m: THREE.Matrix4; inv: THREE.Matrix3 } | null = null;
+  private tmp = new THREE.Vector3();
+  private baseColour(): THREE.Color | null {
+    const m = this.leaves[0]?.src.material as THREE.MeshBasicMaterial | undefined;
+    return m && !Array.isArray(m) && m.color ? m.color : null;
+  }
+
+  /** A copy's own material, following the source material but multiplied by the tint. */
+  private tinted(m: THREE.Object3D, src: THREE.Material, tint: THREE.Color): THREE.Material {
+    let tm = this.tintMats.get(m);
+    if (!tm || tm.type !== src.type) {
+      tm = src.clone();
+      this.tintMats.set(m, tm);
+      this.allTintMats.add(tm);
+    }
+    tm.copy(src);
+    // a source recompile (deform code edited) must recompile the copy too
+    if (this.tintVersion.get(tm) !== src.version) (this.tintVersion.set(tm, src.version), (tm.needsUpdate = true));
+    // keep the source's shader patches (deform, image map): same program, so no extra compile
+    (tm as THREE.Material & { defines?: Record<string, string> }).defines = (src as THREE.Material & { defines?: Record<string, string> }).defines;
+    tm.onBeforeCompile = src.onBeforeCompile;
+    tm.customProgramCacheKey = src.customProgramCacheKey;
+    const deform = deformOfMaterial.get(src);
+    if (deform) deformOfMaterial.set(tm, deform);
+    const col = (tm as THREE.MeshStandardMaterial).color;
+    if (col) col.multiply(tint);
+    const em = (tm as THREE.MeshStandardMaterial).emissive;
+    if (em) em.multiply(tint);
+    return tm;
   }
 
   /** Copies are physics bodies of their own. */
@@ -197,10 +256,21 @@ export class ArrayRuntime implements ObjectRuntime {
       this.copies.push(c);
       this.object.add(c);
     }
-    while (this.copies.length > n) this.object.remove(this.copies.pop()!);
+    while (this.copies.length > n) {
+      const c = this.copies.pop()!;
+      for (const k of c.children) {
+        const tm = this.tintMats.get(k);
+        if (tm) (tm.dispose(), this.allTintMats.delete(tm));
+      }
+      this.object.remove(c);
+    }
   }
 
   private rebuildCopy(c: THREE.Group): void {
+    for (const k of c.children) {
+      const tm = this.tintMats.get(k);
+      if (tm) (tm.dispose(), this.allTintMats.delete(tm));
+    }
     c.clear();
     for (const { src } of this.leaves) {
       const m = (src as THREE.LineSegments).isLineSegments ? new THREE.LineSegments(src.geometry, src.material) : new THREE.Mesh(src.geometry, src.material);
@@ -212,12 +282,13 @@ export class ArrayRuntime implements ObjectRuntime {
   /** Mirror the source's current state (geometry, material, pose, visibility) into a copy. */
   private syncCopy(c: THREE.Group): void {
     const kids = c.children as (THREE.Mesh | THREE.LineSegments)[];
+    const tint = this.tints.get(c) ?? null;
     for (let j = 0; j < this.leaves.length; j++) {
       const src = this.leaves[j].src;
       const m = kids[j];
       if (!m) continue;
       m.geometry = src.geometry;
-      m.material = src.material;
+      m.material = tint && !Array.isArray(src.material) ? this.tinted(m, src.material, tint) : src.material;
       m.matrix.copy(src.matrixWorld);
       m.renderOrder = src.renderOrder;
       m.frustumCulled = src.frustumCulled;
@@ -229,7 +300,9 @@ export class ArrayRuntime implements ObjectRuntime {
   }
 
   dispose(): void {
-    // geometries and materials belong to the source
+    // geometries and materials belong to the source (tinted copies' materials are our own)
+    for (const m of this.allTintMats) m.dispose();
+    this.allTintMats.clear();
     this.object.clear();
     this.copies = [];
   }

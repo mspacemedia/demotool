@@ -4,6 +4,7 @@ import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, stereoWave, type AnalysisSou
 import { channelBindings, type ChannelBinding } from './channels';
 import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
 import { resolveParams } from './params';
+import { makeField, type Field } from './fields';
 import type { ModContext } from './modulation';
 import { evalSignal, isSignalType, type SignalEnv } from './signals';
 import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
@@ -153,6 +154,7 @@ export class Engine {
   private envMap: THREE.Texture | null = null;
   private physicsLoading: Promise<void> | null = null;
   private emitSigs = new Map<string, { project: Project; songOffset: number; sync: number; value: string }>();
+  private fieldSigs = new Map<string, { project: Project; songOffset: number; sync: number; value: string }>();
   /** called when the physics engine finished loading (the host should redraw) */
   onPhysicsReady: (() => void) | null = null;
   /** prefiltered environment maps and sky textures made from image assets */
@@ -202,6 +204,8 @@ export class Engine {
   readonly frameObjects = new Map<string, THREE.Object3D>();
   /** Camera nodes used in the last frame (scene camera, even while the editor view replaces it). */
   readonly frameCameras = new Map<string, THREE.PerspectiveCamera>();
+  /** Field nodes used in the last frame (the viewport draws and moves them). */
+  readonly frameFields = new Set<string>();
   /** The camera the last 3D render actually used, and the scene camera it would have used. */
   lastCamera: THREE.PerspectiveCamera | null = null;
   lastSceneCamera: THREE.PerspectiveCamera | null = null;
@@ -656,6 +660,7 @@ export class Engine {
       this.frameParams.clear();
       this.frameObjects.clear();
       this.frameCameras.clear();
+      this.frameFields.clear();
       this.lastCamera = this.lastSceneCamera = null;
     }
   }
@@ -833,6 +838,14 @@ export class Engine {
       else rt.setSource(srcObj);
     }
     const params = this.params(scene, node, ctx);
+    if (rt instanceof ArrayRuntime || rt instanceof ParticleRuntime) {
+      const fieldNodes = this.fieldNodes(scene, node.id);
+      rt.fields = fieldNodes.map((n) => makeField(this.params(scene, n, ctx), ctx.local));
+      if (rt instanceof ParticleRuntime) {
+        rt.fieldsAt = rt.fields.some((f) => f.forces) ? this.fieldsAtFn(scene, fieldNodes, ctx) : null;
+        if (rt.fieldsAt) rt.setFlightSignature(this.fieldSignature(scene, node, fieldNodes, ctx));
+      }
+    }
     if (rt instanceof ParticleRuntime) this.emitParticles(scene, node, rt, params, ctx);
     if (rt.deform) {
       updateDeformUniforms(rt.deform, ctx, params);
@@ -1037,8 +1050,10 @@ export class Engine {
       const prefix = `${scene.id}/${n.id}/`;
       return !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
     };
+    const fieldNodes = this.fieldNodes(scene, node.id);
     const host: PhysicsHost = {
       paramsAt: (n, t) => resolveParams(project, scene.id, n, t, hasMods(n) ? modsAt(t) : undefined),
+      fieldsAt: fieldNodes.length ? this.fieldsAtFn(scene, fieldNodes, ctx) : undefined,
       poseAt: (objs, t) => {
         const m = modsAt(t);
         for (const o of objs) {
@@ -1050,6 +1065,8 @@ export class Engine {
     // parts (letters, loaded model meshes) must exist before bodies are made; a change rebuilds the world
     // hits and tracker events steer modulated motion (push, kinematic keys), so a change to them starts over too
     let partsKey = `sync${this.syncGen};`;
+    // fields push the bodies: their edits restart the simulation
+    if (fieldNodes.length) partsKey += this.fieldSignature(scene, node, fieldNodes, ctx);
     for (const o of objects) {
       const parts = o.rt.physicsParts ? o.rt.physicsParts((this.frameParams.get(o.node.id)?.perLetter?.[0] ?? 1) > 0.5) : [o.rt.object];
       let meshes = 0;
@@ -1059,6 +1076,54 @@ export class Engine {
     const rebuilt = r3d.physics.update(project, scene, node, objects, ctx.local, host, partsKey);
     if (rebuilt) for (const o of objects) o.rt.update(this.frameParams.get(o.node.id) ?? {}, ctx, o.node.data); // back to this frame's pose
     r3d.physics.apply();
+  }
+
+  /** Field nodes wired into a node's "fields" input. */
+  private fieldNodes(scene: Scene, nodeId: string): GraphNode[] {
+    const out: GraphNode[] = [];
+    for (const e of inputEdges(scene.graph, nodeId, 'fields')) {
+      const n = nodeById(scene.graph, e.from);
+      if (n?.type === 'field') (out.push(n), this.frameFields.add(n.id));
+    }
+    return out;
+  }
+
+  /** Modulator inputs at song time `song` (scene time `local`), for evaluating params away from the current frame. */
+  private modsAt(scene: Scene, song: number, local: number): ModContext {
+    const project = this.project!;
+    const fft = fftBands(this.audio, song), beat = beatAt(song, project.bpm, project.beatOffset), hitAge = this.hits ? ageOf(this.hits, song) : Infinity, trackerAge = this.trackerAt(song);
+    return { fft, beat, beatsPerBar: project.beatsPerBar, hitAge, trackerAge, signal: this.signalFn(scene, { t: song, local, beat, fft, hitAge, trackerAge }) };
+  }
+
+  /** The fields as they are at any scene time (keys and modulators; for particle flight and physics). */
+  private fieldsAtFn(scene: Scene, nodes: GraphNode[], ctx: FrameCtx): (t: number) => Field[] {
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const modded = nodes.map((n) => {
+      const prefix = `${scene.id}/${n.id}/`;
+      return !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
+    });
+    return (t) => {
+      const mods = modded.some(Boolean) ? this.modsAt(scene, t + songOffset, t) : undefined;
+      return nodes.map((n, i) => makeField(resolveParams(project, scene.id, n, t, modded[i] ? mods : undefined), t));
+    };
+  }
+
+  /** Everything a stepped flight depends on: the emitter's and the fields' params, keys and modulators. */
+  private fieldSignature(scene: Scene, node: GraphNode, fields: GraphNode[], ctx: FrameCtx): string {
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const cached = this.fieldSigs.get(node.id);
+    if (cached && cached.project === project && cached.songOffset === songOffset && cached.sync === this.syncGen) return cached.value;
+    const part = (n: GraphNode) => {
+      const prefix = `${scene.id}/${n.id}/`;
+      const keyed = Object.entries(project.automation).filter(([k]) => k.startsWith(prefix));
+      const mods = Object.entries(project.modulators ?? {}).filter(([k]) => k.startsWith(prefix));
+      return [n.id, n.params, keyed, mods];
+    };
+    const value = JSON.stringify([part(node), fields.map(part), Math.round(songOffset * 1000), this.syncGen, project.bpm, project.beatOffset]);
+    this.fieldSigs.set(node.id, { project, songOffset, sync: this.syncGen, value });
+    return value;
   }
 
   /** Particles: bring the emitter's birth records up to this frame (deterministic, see render/particles.ts). */
@@ -1171,6 +1236,7 @@ export class Engine {
     this.frameParams.clear();
     this.frameObjects.clear();
     this.frameCameras.clear();
+    this.frameFields.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.evaluating.clear();
@@ -1233,6 +1299,7 @@ export class Engine {
     this.frameParams.clear();
     this.frameObjects.clear();
     this.frameCameras.clear();
+    this.frameFields.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.evaluating.clear();

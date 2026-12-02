@@ -6,11 +6,15 @@
 // The records only depend on the params, so seeking back just drops the records after the new time.
 // Each frame, every living particle's position is computed in closed form from its record and its age
 // (ballistic flight with gravity and drag, plus smooth turbulence).
+// Fields that push or attract make the flight depend on where a particle has been, so then each particle is
+// stepped on a fixed grid of scene time (SPAWN_HZ) from its birth. The state is cached per particle and carried
+// forward from frame to frame; after a jump back it is recomputed from the birth, so the result is the same.
 import * as THREE from 'three';
 import { EMIT_SHAPE } from '../graph/graph';
 import { paramPath, type GraphNode, type ParamValues, type Project } from '../project';
 import { hash01 } from './array';
 import type { FrameCtx, ObjectRuntime } from './objects';
+import { fieldEffect, fieldForce, newEffect, type Field } from '../fields';
 
 export const SPAWN_HZ = 60;
 const DT = 1 / SPAWN_HZ;
@@ -236,6 +240,82 @@ export class ParticleRuntime implements ObjectRuntime {
   private s = new THREE.Vector3();
   private c = new THREE.Color();
   private axis = new THREE.Vector3();
+  /** fields wired into the emitter at this frame, and at any scene time (for stepped flight) */
+  fields: Field[] = [];
+  fieldsAt: ((t: number) => Field[]) | null = null;
+  private eff = newEffect();
+  private force = new THREE.Vector3();
+  private euler = new THREE.Euler();
+  private qf = new THREE.Quaternion();
+  /** stepped flight: per particle id [grid step, px, py, pz, vx, vy, vz] */
+  private flights = new Map<number, Float64Array>();
+  private flightSig = '';
+  private stepFields = new Map<number, Field[]>();
+
+  /** Anything that changes the stepped flight (field / motion params): when it changes, flights are recomputed. */
+  setFlightSignature(sig: string): void {
+    if (sig === this.flightSig) return;
+    this.flightSig = sig;
+    this.flights.clear();
+    this.stepFields.clear();
+  }
+
+  private fieldsAtStep(k: number): Field[] {
+    let f = this.stepFields.get(k);
+    if (!f) {
+      if (this.stepFields.size > 4000) this.stepFields.clear();
+      f = this.fieldsAt ? this.fieldsAt(k * DT) : this.fields;
+      this.stepFields.set(k, f);
+    }
+    return f;
+  }
+
+  /** One semi-implicit Euler step of h seconds starting at scene time `time`. */
+  private stepFlight(st: Float64Array, h: number, time: number, g: number[], drag: number, floorOn: boolean, floorY: number): void {
+    const F = fieldForce(this.fieldsAtStep(Math.floor(time * SPAWN_HZ + 1e-6)), st[1], st[2], st[3], this.force);
+    st[4] += (g[0] - drag * st[4] + F.x) * h;
+    st[5] += (g[1] - drag * st[5] + F.y) * h;
+    st[6] += (g[2] - drag * st[6] + F.z) * h;
+    st[1] += st[4] * h;
+    st[2] += st[5] * h;
+    st[3] += st[6] * h;
+    if (floorOn && st[2] < floorY) {
+      st[2] = floorY;
+      st[5] = Math.max(0, st[5]);
+      const k = Math.max(0, 1 - 8 * h);
+      st[4] *= k;
+      st[6] *= k;
+    }
+  }
+
+  /** Position and velocity of a particle at scene time t, stepped through the force fields. */
+  private fly(id: number, o: number, t: number, g: number[], drag: number, floorOn: boolean, floorY: number, pos: THREE.Vector3, vel: THREE.Vector3): void {
+    const d = this.emission.data;
+    const t0 = d[o];
+    const K = Math.floor(t * SPAWN_HZ + 1e-6);
+    const k0 = Math.ceil(t0 * SPAWN_HZ - 1e-6);
+    if (k0 > K) {
+      // born after the last grid point: straight out of the emitter until the next one
+      const a = t - t0;
+      pos.set(d[o + 1] + d[o + 4] * a, d[o + 2] + d[o + 5] * a, d[o + 3] + d[o + 6] * a);
+      vel.set(d[o + 4], d[o + 5], d[o + 6]);
+      return;
+    }
+    let st = this.flights.get(id);
+    if (!st || st[0] > K) {
+      st ??= new Float64Array(7);
+      st.set([k0, d[o + 1], d[o + 2], d[o + 3], d[o + 4], d[o + 5], d[o + 6]]);
+      this.stepFlight(st, k0 * DT - t0, t0, g, drag, floorOn, floorY);
+      this.flights.set(id, st);
+    }
+    while (st[0] < K) {
+      this.stepFlight(st, DT, st[0] * DT, g, drag, floorOn, floorY);
+      st[0]++;
+    }
+    const rem = t - st[0] * DT;
+    pos.set(st[1] + st[4] * rem, st[2] + st[5] * rem, st[3] + st[6] * rem);
+    vel.set(st[4], st[5], st[6]);
+  }
 
   setSource(obj: THREE.Object3D | null): void {
     this.source = obj;
@@ -306,6 +386,10 @@ export class ParticleRuntime implements ObjectRuntime {
     const cRnd = f1(p, 'colorRandom', 0.2);
     const Y = new THREE.Vector3(0, 1, 0);
 
+    const stepped = this.fields.some((f) => f.forces);
+    if (!stepped && this.flights.size) this.flights.clear();
+    const seen = stepped ? new Set<number>() : null;
+    const withFields = this.fields.length > 0;
     // newest first, until they are all older than the longest life (or the cap is reached)
     let drawn = 0;
     for (let i = e.count - 1; i >= 0 && drawn < cap; i--) {
@@ -321,7 +405,13 @@ export class ParticleRuntime implements ObjectRuntime {
       const u = age / Math.max(1e-3, L);
       // ballistic flight with linear drag: v' = g - k v
       let px: number, py: number, pz: number;
-      if (drag > 1e-4) {
+      if (stepped) {
+        seen!.add(id);
+        this.fly(id, o, t, g, drag, floorOn, floorY, this.v, this.vel);
+        px = this.v.x;
+        py = this.v.y;
+        pz = this.v.z;
+      } else if (drag > 1e-4) {
         const ex = Math.exp(-drag * age);
         const a1 = (1 - ex) / drag;
         const a2 = (age - a1) / drag;
@@ -346,7 +436,18 @@ export class ParticleRuntime implements ObjectRuntime {
         py = floorY;
         landed = true;
       }
-      const size = Math.max(0, (s0 + (s1 - s0) * u) * (1 + (r(51) - 0.5) * 2 * sRnd));
+      let size = Math.max(0, (s0 + (s1 - s0) * u) * (1 + (r(51) - 0.5) * 2 * sRnd));
+      const k = 1 + (r(57) - 0.5) * 2 * cRnd;
+      this.c.setRGB((c0[0] + (c1[0] - c0[0]) * u) * k, (c0[1] + (c1[1] - c0[1]) * u) * k, (c0[2] + (c1[2] - c0[2]) * u) * k);
+      let fx: typeof this.eff | null = null;
+      if (withFields) {
+        fx = fieldEffect(this.fields, px, py, pz, this.eff, this.c);
+        px += fx.offset.x;
+        py += fx.offset.y;
+        pz += fx.offset.z;
+        size *= fx.scale;
+        if (fx.tinted) this.c.multiply(fx.tint);
+      }
       this.v.set(px, py, pz);
       const speedNow = landed ? 0 : this.vel.length();
       if (stretch > 0 && speedNow > 1e-4) {
@@ -358,13 +459,13 @@ export class ParticleRuntime implements ObjectRuntime {
         this.q.setFromAxisAngle(this.axis, r(55) * 6.283 + (r(56) - 0.5) * 2 * spin * (landed ? 0 : age));
         this.s.setScalar(size);
       }
+      if (fx && (fx.rotate.x || fx.rotate.y || fx.rotate.z)) this.q.multiply(this.qf.setFromEuler(this.euler.set(fx.rotate.x * DEG, fx.rotate.y * DEG, fx.rotate.z * DEG)));
       this.m.compose(this.v, this.q, this.s);
       mesh.setMatrixAt(drawn, this.m);
-      const k = 1 + (r(57) - 0.5) * 2 * cRnd;
-      this.c.setRGB((c0[0] + (c1[0] - c0[0]) * u) * k, (c0[1] + (c1[1] - c0[1]) * u) * k, (c0[2] + (c1[2] - c0[2]) * u) * k);
       mesh.setColorAt(drawn, this.c);
       drawn++;
     }
+    if (seen && this.flights.size > seen.size * 1.5 + 256) for (const id of this.flights.keys()) if (!seen.has(id)) this.flights.delete(id);
     mesh.count = drawn;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

@@ -3,6 +3,7 @@ import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
 import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
+import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
 
 /**
  * Port types:
@@ -11,7 +12,7 @@ import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
  *  camera - a camera for a Render 3D node
  *  value  - a control signal (1-4 numbers per frame) from a signal node
  */
-export type PortType = 'image' | 'object' | 'camera' | 'value';
+export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field';
 
 export interface PortDef {
   type: PortType;
@@ -163,6 +164,32 @@ const arrayParams = (): ParamSpec[] => [
   param('beatBounce', 'float', 0, { min: 0, max: 2, label: 'beat bounce', tooltip: 'Copies hop on the beat, one after another' }),
 ];
 
+/** A field (effector): a shape whose weight scales effects on Array copies, particles and physics bodies. */
+const fieldParams = (): ParamSpec[] => [
+  param('shape', 'int', 0, { options: FIELD_SHAPES, header: 'Shape', tooltip: 'Where it acts. Linear: a ramp along its y axis. Noise: patches. Radial wave: rings moving out from the centre' }),
+  param('position', 'vec3', [0, 0, 0], { min: -10, max: 10 }),
+  param('rotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg }),
+  param('scale', 'vec3', [1.5, 1.5, 1.5], { min: 0, max: 20, label: 'size', tooltip: 'Sphere: radius. Box, Linear: size. Noise: stretches the pattern. Radial wave: how far the rings reach' }),
+  param('scaleAll', 'float', 1, { min: 0, max: 10, label: 'size ×', tooltip: 'Uniform size multiplier (animate it to grow the field)' }),
+  param('softness', 'float', 0.5, { min: 0, max: 1, tooltip: 'Width of the soft edge, as a part of the size (Noise: lower = more contrast)' }),
+  param('falloff', 'int', 0, { options: FIELD_FALLOFFS, tooltip: 'How the weight rises across the soft edge' }),
+  param('invert', 'float', 0, { toggle: true, tooltip: 'Act outside the shape instead of inside' }),
+  param('strength', 'float', 1, { min: -2, max: 2, tooltip: 'Multiplies every effect (negative = the opposite effect)' }),
+  param('noiseScale', 'float', 1, { min: 0.05, max: 10, header: 'Noise / wave', label: 'noise scale' }),
+  param('noiseSpeed', 'float', 0.5, { min: -5, max: 5, label: 'noise speed' }),
+  param('waveLength', 'float', 0.5, { min: 0.02, max: 5, label: 'wave length', tooltip: 'Distance between rings, as a part of the size' }),
+  param('waveSpeed', 'float', 1, { min: -10, max: 10, label: 'wave speed', tooltip: 'Wave lengths… per second, outward' }),
+  param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+  param('offset', 'vec3', [0, 1, 0], { min: -10, max: 10, header: 'Effect', tooltip: 'Move things inside the field (Array copies, particles)' }),
+  param('rotate', 'vec3', [0, 0, 0], { min: -360, max: 360, ...deg, tooltip: 'Turn Array copies and particles' }),
+  param('scaleBy', 'float', 0, { min: -1, max: 4, label: 'scale', tooltip: '0 = unchanged, 1 = twice as big, -1 = shrink away' }),
+  param('colour', 'vec3', [1, 0.3, 0.2], { color: true }),
+  param('colourAmount', 'float', 0, { min: 0, max: 1, label: 'colour amount', tooltip: 'Paint things inside the field with the colour' }),
+  param('brightness', 'float', 0, { min: -1, max: 10, tooltip: 'Brighten (or darken) things inside the field. Above 0 on glowing particles works well with Bloom' }),
+  param('push', 'vec3', [0, 0, 0], { min: -50, max: 50, header: 'Forces', tooltip: 'Wind: accelerates particles and physics bodies inside the field (units/s²)' }),
+  param('attract', 'float', 0, { min: -50, max: 50, tooltip: 'Pulls particles and physics bodies towards the centre (negative pushes them away)' }),
+];
+
 /** A particle emitter: deterministic, so scrubbing and exports always show the same particles. */
 const particleParams = (): ParamSpec[] => [
   param('position', 'vec3', [0, 0.5, 0], { min: -10, max: 10, header: 'Emitter' }),
@@ -245,7 +272,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'render3d',
     label: 'Render 3D',
     category: 'image',
-    inputs: { objects: { type: 'object', multi: true }, camera: { type: 'camera' }, background: { type: 'image' } },
+    // fields: push / attract the physics bodies
+    inputs: { objects: { type: 'object', multi: true }, camera: { type: 'camera' }, background: { type: 'image' }, fields: { type: 'field', multi: true } },
     // extra passes, each drawn only while wired (render/passes3d.ts)
     outputs: { image: 'image', depth: 'image', normal: 'image', id: 'image', emission: 'image', motion: 'image' },
     params: [
@@ -360,7 +388,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'array',
     label: 'Array',
     category: '3d',
-    inputs: { object: { type: 'object' } },
+    inputs: { object: { type: 'object' }, fields: { type: 'field', multi: true } },
     outputs: { object: 'object' },
     params: [...transform(), ...arrayParams(), ...physics(), matte()],
   },
@@ -368,9 +396,17 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'particles',
     label: 'Particles',
     category: '3d',
-    inputs: { object: { type: 'object' } },
+    inputs: { object: { type: 'object' }, fields: { type: 'field', multi: true } },
     outputs: { object: 'object' },
     params: [...particleParams(), matte()],
+  },
+  field: {
+    type: 'field',
+    label: 'Field',
+    category: '3d',
+    inputs: {},
+    outputs: { field: 'field' },
+    params: fieldParams(),
   },
   light: {
     type: 'light',
