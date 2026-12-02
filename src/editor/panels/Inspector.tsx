@@ -9,7 +9,6 @@ import { resolveParams } from '../../engine/params';
 import { MASTER_SCOPE, paramPath, TRANSITION_LABELS, TRANSITIONS, type Clip, type GraphNode, type Project, type TransitionType } from '../../engine/project';
 import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useTime } from '../hooks';
-import { SHADER_PRESETS } from '../../engine/shaderLibrary';
 import { keyTimeNow, scopeTimeOffset } from '../keyTime';
 import { engine } from '../runtime';
 
@@ -265,24 +264,6 @@ function ModEditor({ mod, open, range, onChange, onToggle }: { mod: Modulator | 
         ▴
       </button>
     </div>
-  );
-}
-
-/** <optgroup>s of the shader preset library (values are preset keys). */
-export function PresetOptions({ prefix = '' }: { prefix?: string }) {
-  const cats = [...new Set(SHADER_PRESETS.map((p) => p.category))];
-  return (
-    <>
-      {cats.map((c) => (
-        <optgroup key={c} label={c}>
-          {SHADER_PRESETS.filter((p) => p.category === c).map((p) => (
-            <option key={p.key} value={prefix + p.key}>
-              {p.label}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </>
   );
 }
 

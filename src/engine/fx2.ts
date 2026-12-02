@@ -15,6 +15,19 @@ const alphaDecl = (n: number) =>
   `[expose, toggle, default(0), label("use alpha"), tooltip("Cut the layer out by its alpha. A Render 3D's alpha is where its objects are: with Normal, solid objects (even black ones) cover what is below, and the empty background around them does not")]\nuniform float alpha${n};\n`;
 
 export const FX_PATCHES: Record<string, [string, string][][]> = {
+  // blur: the tilt-shift band follows the angle (it was always horizontal)
+  blur: [
+    [
+      [
+        '[expose, header("Directional"), range(-180, 180), default(0), unit("°")]\nuniform float angle;\n[expose, header("Focus"), range(0, 1), default(0.5), label("focus position"), tooltip("Tilt-shift: height of the sharp band (0 bottom, 1 top)")]',
+        '[expose, header("Direction"), range(-180, 180), default(0), unit("°"), tooltip("Directional: the direction of the streaks. Tilt-shift: the slant of the sharp band (0 = horizontal)")]\nuniform float angle;\n[expose, header("Focus"), range(0, 1), default(0.5), label("focus position"), tooltip("Tilt-shift: where the sharp band crosses the screen (0.5 = through the centre; at angle 0, 0 = bottom and 1 = top)")]',
+      ],
+      [
+        '  if (mode == 2) r *= smoothstep(focusSize, focusSize + softness, abs(uv.y - focusY));',
+        '  if (mode == 2) {\n    // distance from a band through the screen, slanted by angle (measured in screen heights, so 45° looks 45°)\n    float a = radians(angle);\n    vec2 n = vec2(-sin(a), cos(a));\n    vec2 q = (uv - 0.5) * vec2(iResolution.x / iResolution.y, 1.0);\n    r *= smoothstep(focusSize, focusSize + softness, abs(dot(q, n) - (focusY - 0.5)));\n  }',
+      ],
+    ],
+  ],
   // outer glow: sample a mip level instead of 64 scattered full-res taps (was <10 fps when exporting wide halos)
   outerglow: [
     [

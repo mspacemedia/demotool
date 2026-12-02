@@ -353,28 +353,95 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
   {
     key: 'moire',
-    label: 'Moire circles',
+    label: 'Moiré circles (interference rings)',
     category: 'Classic',
-    code: `// Two interfering ring patterns
+    code: `// Two sets of concentric rings over each other. Every pixel takes one of four colours: on a ring of A, of B,
+// of both, or of neither, so the sets interfere into checkered moiré. Each set has its own centre, motion,
+// spacing (frequency), width and size, and can be straight stripes instead of rings.
+// For a figure filled with a different pattern: a second copy of this scene (e.g. A = stripes, other colours)
+// and a Blend / mask effect with the figure as the mask.
 ${H}
-[expose, header("Pattern"), range(10, 200), default(80)]
-uniform float frequency;
-[expose, range(0, 2), default(0.5)]
-uniform float speed;
-[expose, range(0, 0.6), default(0.3), tooltip("Distance the two centres move")]
-uniform float orbit;
-[expose, color, default(1.0, 1.0, 1.0)]
+[expose, header("Ring set A"), options("Rings", "Stripes"), label("A shape")]
+uniform int shapeA;
+[expose, range(-1.5, 1.5), default(-0.35, -0.2), label("A centre"), tooltip("Rings: the centre. Stripes: a point the stripes pass through")]
+uniform vec2 centreA;
+[expose, range(1, 120), default(18), label("A frequency"), tooltip("Rings per screen height")]
+uniform float freqA;
+[expose, range(0.02, 0.98), default(0.5), label("A width"), tooltip("Ring thickness as a fraction of the spacing (0.5 = rings and gaps equal)")]
+uniform float widthA;
+[expose, range(0.05, 4), default(4), label("A size"), tooltip("Radius of the ring field (screen heights); for stripes, half the width of the striped band. Outside it, set A is off")]
+uniform float sizeA;
+[expose, range(-180, 180), default(-35), unit("°"), label("A stripe angle")]
+uniform float angleA;
+[expose, range(-4, 4), default(0.5), label("A ring speed"), tooltip("Rings per second moving outwards (negative = inwards)")]
+uniform float speedA;
+[expose, range(0, 1), default(0.25), label("A orbit"), tooltip("How far the centre wanders")]
+uniform float orbitA;
+[expose, range(-2, 2), default(0.3), label("A orbit speed")]
+uniform float orbitSpeedA;
+[expose, header("Ring set B"), options("Rings", "Stripes"), label("B shape")]
+uniform int shapeB;
+[expose, range(-1.5, 1.5), default(0.45, 0.3), label("B centre")]
+uniform vec2 centreB;
+[expose, range(1, 120), default(18), label("B frequency")]
+uniform float freqB;
+[expose, range(0.02, 0.98), default(0.5), label("B width")]
+uniform float widthB;
+[expose, range(0.05, 4), default(4), label("B size")]
+uniform float sizeB;
+[expose, range(-180, 180), default(35), unit("°"), label("B stripe angle")]
+uniform float angleB;
+[expose, range(-4, 4), default(-0.5), label("B ring speed")]
+uniform float speedB;
+[expose, range(0, 1), default(0.25), label("B orbit")]
+uniform float orbitB;
+[expose, range(-2, 2), default(-0.23), label("B orbit speed")]
+uniform float orbitSpeedB;
+[expose, header("Music"), range(0, 0.5), default(0.1), label("bass width"), tooltip("Rings thicken on the bass")]
+uniform float bassWidth;
+[expose, range(0, 2), default(0), label("beat push"), tooltip("Rings jump outwards on every beat")]
+uniform float beatPush;
+[expose, header("Colours"), options("Four colours (A x B)", "XOR (two colours)"), label("colours")]
+uniform int colourMode;
+[expose, color, default(0.04, 0.02, 0.05), label("neither")]
+uniform vec3 colNone;
+[expose, color, default(0.75, 0.06, 0.1), label("A only")]
 uniform vec3 colA;
-[expose, color, default(0.0, 0.0, 0.0)]
+[expose, color, default(0.12, 0.55, 0.1), label("B only")]
 uniform vec3 colB;
+[expose, color, default(0.55, 0.1, 0.6), label("both")]
+uniform vec3 colBoth;
+
+// antialiased band: 1 where fract(x) < width
+float band(float x, float width) {
+  float f = fract(x);
+  float aa = fwidth(x) * 0.75 + 1e-4;
+  return smoothstep(0.0, aa, f) * (1.0 - smoothstep(width - aa, width, f)) + (1.0 - smoothstep(0.0, aa, f)) * step(0.999, width + aa);
+}
+float ringSet(vec2 p, vec2 c, int shape, float angle, float freq, float width, float size, float phase) {
+  float a = radians(angle);
+  // rings: distance from the centre; stripes: signed distance across the stripes (abs for the size limit)
+  float r = shape == 0 ? length(p - c) : dot(p - c, vec2(-sin(a), cos(a)));
+  float d = abs(r);
+  float edge = fwidth(d) + 1e-4;
+  return band(r * freq - phase, width) * (1.0 - smoothstep(size - edge, size, d));
+}
+vec3 combine(float a, float b, vec3 none, vec3 onlyA, vec3 onlyB, vec3 both) {
+  if (colourMode == 1) return mix(none, onlyA, abs(a - b));
+  return mix(mix(none, onlyA, a), mix(onlyB, both, a), b);
+}
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-  vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
-  vec2 c1 = orbit * vec2(sin(iTime * speed), cos(iTime * speed * 1.3));
-  vec2 c2 = orbit * vec2(cos(iTime * speed * 0.7), sin(iTime * speed * 0.9));
-  float a = step(0.0, sin(length(uv - c1) * frequency));
-  float b = step(0.0, sin(length(uv - c2) * frequency));
-  fragColor = vec4(mix(colB, colA, abs(a - b)), 1.0);
+  vec2 p = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+  float push = beatPush * pow(1.0 - fract(uBeat), 3.0);
+  vec2 cA = centreA + orbitA * vec2(sin(iTime * orbitSpeedA * TAU * 0.25), cos(iTime * orbitSpeedA * TAU * 0.33));
+  vec2 cB = centreB + orbitB * vec2(cos(iTime * orbitSpeedB * TAU * 0.29), sin(iTime * orbitSpeedB * TAU * 0.21));
+  float wA = clamp(widthA + bassWidth * uFFT.x, 0.02, 0.98);
+  float wB = clamp(widthB + bassWidth * uFFT.x, 0.02, 0.98);
+  float a = ringSet(p, cA, shapeA, angleA, freqA, wA, sizeA, iTime * speedA + push);
+  float b = ringSet(p, cB, shapeB, angleB, freqB, wB, sizeB, iTime * speedB + push);
+  vec3 col = combine(a, b, colNone, colA, colB, colBoth);
+  fragColor = vec4(col, 1.0);
 }
 `,
   },

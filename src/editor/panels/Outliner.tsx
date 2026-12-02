@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { inputEdges, nodeById, NODE_TYPES } from '../../engine/graph/graph';
 import { effectChain, outputNode, renderObjects } from '../../engine/graph/ops';
-import { FX } from '../../engine/fx';
+import { openLibrary } from '../library/Library';
 import type { GraphNode, Scene } from '../../engine/project';
 import { beginGesture, endGesture, useEditor } from '../store/store';
 
@@ -105,14 +105,15 @@ export function Outliner() {
         ))}
         {source && <Row node={source} />}
       </ul>
-      <select className="add" value="" onChange={(e) => e.target.value && st.addEffect(scene.id, e.target.value)}>
-        <option value="">+ Add effect…</option>
-        {FX.map((f) => (
-          <option key={f.key} value={f.key}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+      <button
+        className="add"
+        onClick={() => {
+          const id = scene.id;
+          openLibrary({ title: 'Add an effect on top of the chain', tabs: ['effects'], onPick: (pick) => useEditor.getState().addEffect(id, pick.slice('fx:'.length)) });
+        }}
+      >
+        + Add effect…
+      </button>
 
       <h4>3D</h4>
       {!r3d ? (

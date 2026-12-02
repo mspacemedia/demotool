@@ -45,9 +45,9 @@ uniform float radius;
 uniform float bassBlur;
 [expose, range(0, 1), default(1), tooltip("Mix with the sharp image")]
 uniform float amount;
-[expose, header("Directional"), range(-180, 180), default(0), unit("°")]
+[expose, header("Direction"), range(-180, 180), default(0), unit("°"), tooltip("Directional: the direction of the streaks. Tilt-shift: the slant of the sharp band (0 = horizontal)")]
 uniform float angle;
-[expose, header("Focus"), range(0, 1), default(0.5), label("focus position"), tooltip("Tilt-shift: height of the sharp band (0 bottom, 1 top)")]
+[expose, header("Focus"), range(0, 1), default(0.5), label("focus position"), tooltip("Tilt-shift: where the sharp band crosses the screen (0.5 = through the centre; at angle 0, 0 = bottom and 1 = top)")]
 uniform float focusY;
 [expose, range(0, 1), default(0.5, 0.5), label("focus centre"), tooltip("Lens: the sharp point")]
 uniform vec2 focusCentre;
@@ -60,7 +60,13 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   vec2 uv = fragCoord / iResolution.xy;
   float scale = iResolution.y / 1080.0;
   float r = (radius + bassBlur * uFFT.x) * scale;
-  if (mode == 2) r *= smoothstep(focusSize, focusSize + softness, abs(uv.y - focusY));
+  if (mode == 2) {
+    // distance from a band through the screen, slanted by angle (measured in screen heights, so 45° looks 45°)
+    float a = radians(angle);
+    vec2 n = vec2(-sin(a), cos(a));
+    vec2 q = (uv - 0.5) * vec2(iResolution.x / iResolution.y, 1.0);
+    r *= smoothstep(focusSize, focusSize + softness, abs(dot(q, n) - (focusY - 0.5)));
+  }
   if (mode == 3) {
     vec2 d = (uv - focusCentre) * vec2(iResolution.x / iResolution.y, 1.0);
     r *= smoothstep(focusSize, focusSize + softness, length(d));

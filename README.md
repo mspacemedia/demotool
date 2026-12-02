@@ -226,7 +226,7 @@ Forty-five effects, all editable with `[expose]` params:
 - **3D:** block tunnel, infinite spheres, Kaliset flight, Menger sponge, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.
 - **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope (stereo), spectrum waterfall.
 
-Pick them from **+ Shader…** (new scene), **Add node** in the Graph, or **Presets…** in the Shader panel (replaces the code; Ctrl+Z undoes).
+Pick them from **+ Shader…** (new scene), **Add node** in the Graph, or **Presets…** in the Shader panel (replaces the code; Ctrl+Z undoes). All of these open the library window: preview cards with live previews on hover, tabs, group filters and search.
 
 The **block tunnel** has controls for:
 - camera: speed, twist, roll, sway, field of view

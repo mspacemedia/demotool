@@ -25,7 +25,7 @@ import '@xyflow/react/dist/style.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FX } from '../../engine/fx';
 import { presetByKey } from '../../engine/shaderLibrary';
-import { PresetOptions } from './Inspector';
+import { openLibrary } from '../library/Library';
 import { NODE_TYPES, type PortType } from '../../engine/graph/graph';
 import { autoLayout, canConnect } from '../../engine/graph/ops';
 import type { GraphNode, Scene } from '../../engine/project';
@@ -306,50 +306,9 @@ function GraphInner() {
     <div className="node-graph" ref={wrap} tabIndex={-1} onKeyDown={onGraphKey}>
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}
       <div className="panel-bar">
-        <select value="" onChange={(e) => addAtCenter(e.target.value)}>
-          <option value="">+ Add node…</option>
-          <optgroup label="Image">
-            <option value="type:shader">Shader (fragment / Shadertoy)</option>
-            {project.scenes
-              .filter((s) => s.id !== scene.id)
-              .map((s) => (
-                <option key={s.id} value={`scene:${s.id}`}>
-                  Scene output: {s.name}
-                </option>
-              ))}
-            <option value="image:">Image (from Assets)</option>
-            {images.map((a) => (
-              <option key={a.id} value={`image:${a.id}`}>
-                Image: {a.name}
-              </option>
-            ))}
-            <option value="type:render3d">Render 3D</option>
-            <option value="fx:merge">Merge layers (play images on top of each other)</option>
-            <option value="fx:blendmask">Blend / mask (A + B through a mask)</option>
-            <option value="fx:outerglow">Outer glow (halo around 3D objects)</option>
-          </optgroup>
-          <PresetOptions prefix="preset:" />
-          <optgroup label="3D">
-            <option value="type:camera">Camera</option>
-            <option value="type:mesh">Mesh</option>
-            <option value="type:text">3D Text</option>
-            <option value="type:light">Light</option>
-            <option value="type:array">Array (copies of an object)</option>
-            <option value="type:particles">Particles (emitter)</option>
-            {models.map((m) => (
-              <option key={m.id} value={`model:${m.id}`}>
-                Model: {m.name}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Effects (input → iChannel0)">
-            {FX.map((f) => (
-              <option key={f.key} value={`fx:${f.key}`}>
-                {f.label}
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        <button onClick={() => openLibrary({ title: 'Add a node to this scene', tabs: ['nodes', 'scenes', 'effects'], onPick: (id) => addAtCenter(id === 'preset:' ? 'type:shader' : id) })} title="Add a node: shaders, effects, Render 3D and 3D objects, other scenes, images and models">
+          + Add node…
+        </button>
         <button onClick={copy} title="Copy the selected node(s) (Ctrl+C). Shift-drag or Ctrl-click to select several.">
           Copy
         </button>

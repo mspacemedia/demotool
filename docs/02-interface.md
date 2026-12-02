@@ -52,6 +52,15 @@ The default layout:
 - **Click a clip** on the Timeline to show its timing and transitions.
 - **Click Master → Audio or Video** in Scenes to edit the master volume and filters, or the master fade, right there.
 
+## The library
+**+ Shader…**, **+ Add node**, **+ Add effect**, **Presets…** and **Deform presets…** all open the same library window. It shows a card with a preview for every item.
+- **Tabs** (where there is more than one) switch between scenes and generators, effects, nodes and 3D, and vertex deforms. **Tab** / **Shift+Tab** also switch.
+- **Chips** under the tabs filter by group, for example 3D, Audio, Blur & sharpen or Retro.
+- **Search** as you type. Words match the name, the description and the group. The other tabs show how many matches they have.
+- **Hover** a card, or select it with the arrow keys, and its preview plays. Effects are previewed on the same sample frame, so you can compare them. Deforms bend a turning cube.
+- **Click** a card or press **Enter** to use it. **Esc** closes the window.
+- Items you used recently appear first, under **Recent**.
+
 ## Inspector controls
 
 Every param row has:

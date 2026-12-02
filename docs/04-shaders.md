@@ -157,6 +157,13 @@ Forty-five presets are built in, all with `[expose]` controls:
 - **Lissajous / XY scope:** plots the left channel against the right (uses `uStereo`), or draws classic a:b figures without music. **Goniometer** rotates the plot 45° (mid/side). **Persistence** adds phosphor afterglow.
 - **Spectrum waterfall:** a scrolling spectrogram. It builds up while the music plays, so after a jump in the timeline the history starts empty.
 
+### Moiré circles
+Two sets of concentric rings, A and B, laid over each other. Every pixel gets one of four colours: on a ring of A, of B, of both, or of neither. The overlap gives the checkered interference look.
+- **Per set:** shape (rings, or straight stripes with an angle), centre, **frequency** (rings per screen height), **width** (ring thickness as a fraction of the spacing), **size** (radius of the ring field; outside it the set is off), ring speed (outwards or inwards), and an orbit that moves the centre.
+- **Music:** rings thicken on the bass, and can jump outwards on the beat.
+- **Colours:** four colours, or two-colour XOR.
+- **A figure filled with a different pattern:** make a second copy of the scene (for example A = stripes, in warm colours), then combine the two through a **Blend / mask** effect with the figure as the mask.
+
 ### Menger sponge flythrough
 The camera flies through the sponge's tunnels and randomly turns into side tunnels at junctions.
 - **Flight:** route (branch off randomly, straight, spiral staircase, zig-zag, or always up), chance of going straight, how often it decides (in beats), turn smoothness, a **seed** for a different route, tunnel size.

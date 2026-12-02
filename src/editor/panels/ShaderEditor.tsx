@@ -8,8 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../../engine/project';
 import { nodeCode } from '../../engine/graph/graph';
 import { findNode, useEditor } from '../store/store';
-import { PresetOptions } from './Inspector';
-import { DEFORM_PRESETS } from '../../engine/deformPresets';
+import { openLibrary } from '../library/Library';
 import { badParamName, convertShader, detectDialect, exposeLiteral, literalAt, looksLikeFragment, suggestParamName, type Literal } from '../../engine/shaders/convert';
 import { usesShadertoyMouse, usesShadertoyTime } from '../../engine/shaders/shadertoy';
 import type { ChannelBinding } from '../../engine/channels';
@@ -271,20 +270,28 @@ export function ShaderEditor() {
         {kind && <span className="kind">{kind}</span>}
         {code === null ? <span className="muted">No GLSL on this node.</span> : errors?.length ? <span className="err">✖ {errors.length} error{errors.length > 1 ? 's' : ''} — showing last good build</span> : <span className="ok">✔ compiled</span>}
         {kind.startsWith("Fragment") && (
-          <select className="preset-pick" value="" title="Replace this shader with a preset (Ctrl+Z to undo)" onChange={(e) => e.target.value && nodeId && useEditor.getState().applyPreset(nodeId, e.target.value)}>
-            <option value="">Presets…</option>
-            <PresetOptions />
-          </select>
+          <button
+            className="preset-pick"
+            title="Replace this shader with a preset (Ctrl+Z to undo)"
+            onClick={() => {
+              const id = nodeId;
+              if (id) openLibrary({ title: 'Replace the shader with a preset', tabs: ['scenes'], onPick: (pick) => pick !== 'preset:' && useEditor.getState().applyPreset(id, pick.slice('preset:'.length)) });
+            }}
+          >
+            Presets…
+          </button>
         )}
         {kind.startsWith('Vertex') && (
-          <select className="preset-pick" value="" title="Replace this vertex deform with a preset (Ctrl+Z to undo)" onChange={(e) => e.target.value && nodeId && useEditor.getState().applyPreset(nodeId, e.target.value)}>
-            <option value="">Deform presets…</option>
-            {DEFORM_PRESETS.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          <button
+            className="preset-pick"
+            title="Replace this vertex deform with a preset (Ctrl+Z to undo)"
+            onClick={() => {
+              const id = nodeId;
+              if (id) openLibrary({ title: 'Replace the vertex deform with a preset', tabs: ['deform'], onPick: (pick) => useEditor.getState().applyPreset(id, pick.slice('deform:'.length)) });
+            }}
+          >
+            Deform presets…
+          </button>
         )}
         {canConvert && (
           <button className="convert-btn" title="Rewrite GLSL Sandbox / twigl / The Book of Shaders / WebGL1 code into the Shadertoy form this node runs (Ctrl+Z to undo)" onClick={convertNow}>

@@ -1,0 +1,144 @@
+// Everything the library modal offers: scene presets, effects, node types, vertex deforms, plus the
+// project's own scenes / images / models. Item ids use the same "kind:arg" form the old dropdowns used.
+import type { ChannelBinding } from '../../engine/channels';
+import { DEFORM_PRESETS } from '../../engine/deformPresets';
+import { FX } from '../../engine/fx';
+import type { Project } from '../../engine/project';
+import { SHADER_PRESETS } from '../../engine/shaderLibrary';
+
+export type LibTab = 'scenes' | 'effects' | 'nodes' | 'deform';
+
+export const TAB_LABELS: Record<LibTab, string> = {
+  scenes: 'Scenes & generators',
+  effects: 'Effects',
+  nodes: 'Nodes & 3D',
+  deform: 'Vertex deform',
+};
+
+export type PreviewSpec =
+  | { kind: 'shader'; code: string; channels?: ChannelBinding[] }
+  | { kind: 'fx'; code: string }
+  | { kind: 'deform'; code: string }
+  | { kind: 'icon'; glyph: string; color: string };
+
+export interface LibItem {
+  /** "preset:plasma", "fx:blur", "type:mesh", "deform:wave", "scene:<id>", "image:<id>", "model:<id>" */
+  id: string;
+  tab: LibTab;
+  group: string;
+  label: string;
+  description: string;
+  preview: PreviewSpec;
+}
+
+/** Effect groups (same as the manual's list). */
+const FX_GROUP: Record<string, string> = {
+  bloom: 'Look', grade: 'Look', vignette: 'Look', grain: 'Look', duotone: 'Look', outerglow: 'Look',
+  crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
+  blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
+  glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion',
+  kaleido: 'Geometry', mirror: 'Geometry',
+  edges: 'Edges',
+  scroller: 'Text',
+  merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing',
+};
+/** Section order (groups not listed come last). */
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Retro', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
+
+const FX_DESC: Record<string, string> = {
+  scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
+  bloom: 'Glow around bright parts (multi-pass)',
+  sharpen: 'Crisper detail, or local contrast (clarity), without halos',
+};
+const FX_ICON: Record<string, [string, string]> = {
+  bloom: ['✺', '#ffd27a'],
+  scroller: ['〜', '#7ad7ff'],
+};
+
+/** First descriptive comment line of a shader, without boilerplate. */
+export function describeCode(code: string): string {
+  for (const raw of code.split('\n')) {
+    const m = /^\s*\/\/\s*(.+)$/.exec(raw);
+    if (!m) continue;
+    let s = m[1].trim();
+    if (/^Effect: input image on iChannel0/.test(s) || /^Available:/.test(s) || /^\[expose/.test(s)) continue;
+    const dm = /^Vertex deform: (.+?)\. p = /.exec(s);
+    if (dm) s = dm[1];
+    else if (/^Vertex deform: p = /.test(s)) continue;
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  return '';
+}
+
+/** "Merge layers (stack up to 4 images)" -> label + description */
+function splitLabel(label: string): [string, string] {
+  const m = /^(.*?)\s*\((.+)\)$/.exec(label);
+  return m ? [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1)] : [label, ''];
+}
+
+const NODE_ICON = { image: '#6aa8ff', d3: '#ffb35c' };
+
+export function buildCatalog(project: Project, currentSceneId: string | null): LibItem[] {
+  const items: LibItem[] = [];
+  // scenes / generators
+  items.push({ id: 'preset:', tab: 'scenes', group: 'Start', label: 'Blank shader', description: 'An empty Shadertoy-style shader to write your own', preview: { kind: 'icon', glyph: '{ }', color: '#9aa0b4' } });
+  for (const p of SHADER_PRESETS)
+    items.push({ id: `preset:${p.key}`, tab: 'scenes', group: p.category, label: p.label, description: describeCode(p.code), preview: { kind: 'shader', code: p.code, channels: p.channels } });
+  // effects
+  for (const f of FX) {
+    const [label, paren] = splitLabel(f.label);
+    const icon = FX_ICON[f.key] ?? ['✦', '#c9b8ff'];
+    items.push({
+      id: `fx:${f.key}`,
+      tab: 'effects',
+      group: FX_GROUP[f.key] ?? 'Other',
+      label,
+      description: FX_DESC[f.key] ?? (paren || (f.code ? describeCode(f.code) : '')),
+      preview: f.code ? { kind: 'fx', code: f.code } : { kind: 'icon', glyph: icon[0], color: icon[1] },
+    });
+  }
+  // node types
+  const node = (id: string, group: string, label: string, description: string, glyph: string, color: string) =>
+    items.push({ id, tab: 'nodes', group, label, description, preview: { kind: 'icon', glyph, color } });
+  node('type:shader', 'Image', 'Shader', 'Fragment shader (Shadertoy-compatible), blank', '{ }', NODE_ICON.image);
+  node('type:render3d', 'Image', 'Render 3D', 'Renders the 3D objects and camera wired into it', '◆', NODE_ICON.image);
+  node('image:', 'Image', 'Image', 'A picture from the Assets panel (pick it in the Inspector)', '▣', NODE_ICON.image);
+  for (const a of project.assets.filter((x) => x.kind === 'image')) node(`image:${a.id}`, 'Image', a.name.replace(/\.[^.]+$/, ''), 'Image asset', '▣', NODE_ICON.image);
+  node('type:camera', '3D', 'Camera', 'Position, target, lens and handheld shake', '⌖', NODE_ICON.d3);
+  node('type:mesh', '3D', 'Mesh', 'Box, sphere, torus, torus knot and other shapes', '⬢', NODE_ICON.d3);
+  node('type:text', '3D', '3D Text', 'Extruded letters with bevel, typewriter and wave', 'T', NODE_ICON.d3);
+  node('type:light', '3D', 'Light', 'Directional, point, spot, ambient or hemisphere', '☀', NODE_ICON.d3);
+  node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
+  node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
+  for (const a of project.assets.filter((x) => x.kind === 'model')) node(`model:${a.id}`, '3D', a.name.replace(/\.[^.]+$/, ''), 'Model asset', '⬟', NODE_ICON.d3);
+  for (const s of project.scenes.filter((x) => x.id !== currentSceneId)) node(`scene:${s.id}`, 'Other scenes', s.name, "This scene's final picture, as an image input", '◐', NODE_ICON.image);
+  // vertex deforms
+  for (const d of DEFORM_PRESETS) items.push({ id: `deform:${d.key}`, tab: 'deform', group: 'Deform', label: d.label, description: describeCode(d.code), preview: { kind: 'deform', code: d.code } });
+  return items;
+}
+
+export function matches(item: LibItem, query: string): boolean {
+  if (!query) return true;
+  const hay = `${item.label} ${item.description} ${item.group}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+
+const RECENT_KEY = 'demotool.libraryRecent';
+export function recentIds(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+export function pushRecent(id: string): void {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentIds().filter((x) => x !== id)].slice(0, 16)));
+  } catch {
+    /* private mode */
+  }
+}

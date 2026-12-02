@@ -16,6 +16,7 @@ import { Toolbar } from './Toolbar';
 import { VJWorkspace } from './vj/VJWorkspace';
 import { useVJ } from './vj/vjStore';
 import { ShadertoyImportHost } from './panels/ShadertoyImport';
+import { LibraryHost } from './library/Library';
 import { setDockApi } from './layout';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
@@ -82,6 +83,7 @@ export function App() {
         </div>
       )}
       <ShadertoyImportHost />
+      <LibraryHost />
     </div>
   );
 }

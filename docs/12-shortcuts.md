@@ -25,6 +25,15 @@ On a Mac, use ⌘ instead of Ctrl.
 | Del / Backspace | Delete selected |
 | Right-click or double-click a wire | Disconnect it |
 
+## Library window
+| Keys | Action |
+|---|---|
+| Type | Search |
+| Arrow keys | Move between cards (the selected card plays its preview) |
+| Enter | Use the selected item |
+| Tab / Shift+Tab | Next / previous tab |
+| Esc | Close |
+
 ## Timeline and curves
 | Keys / mouse | Action |
 |---|---|

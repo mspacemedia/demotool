@@ -4,7 +4,8 @@ import { MASTER_SCOPE } from '../../engine/project';
 import { snapToBeat } from '../../engine/transport';
 import { transport } from '../runtime';
 import { useEditor } from '../store/store';
-import { NodeParams, PresetOptions } from './Inspector';
+import { openLibrary } from '../library/Library';
+import { NodeParams } from './Inspector';
 import { openShadertoyImport } from './ShadertoyImport';
 
 export function Scenes() {
@@ -24,11 +25,22 @@ export function Scenes() {
         <h3>
           Scenes
           <span>
-            <select className="add-scene" value="" title="New fullscreen shader scene from a preset (Shadertoy-compatible)" onChange={(e) => e.target.value && st.addScene('shader', e.target.value === 'blank' ? undefined : e.target.value)}>
-              <option value="">+ Shader…</option>
-              <option value="blank">Blank shader</option>
-              <PresetOptions />
-            </select>{' '}
+            <button
+              className="add-scene"
+              title="New fullscreen shader scene from a preset (Shadertoy-compatible)"
+              onClick={() =>
+                openLibrary({
+                  title: 'New shader scene',
+                  tabs: ['scenes'],
+                  onPick: (id) => {
+                    const key = id.slice('preset:'.length);
+                    useEditor.getState().addScene('shader', key || undefined);
+                  },
+                })
+              }
+            >
+              + Shader…
+            </button>{' '}
             <button onClick={() => st.addScene('3d')} title="New 3D scene: shader backdrop, camera, lights and 3D text">
               + 3D
             </button>{' '}

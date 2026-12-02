@@ -251,7 +251,7 @@ describe('physics signature', () => {
 describe('effect alpha', () => {
   it('upgrades saved Merge layers / Neon edges code to the alpha-aware versions', async () => {
     const { FX_PATCHES, upgradeFxCode } = await import('./fx2');
-    for (const key of ['merge', 'edges']) {
+    for (const key of ['merge', 'edges', 'blur']) {
       const now = String(fxByKey(key)!.code);
       let old = now;
       for (const patch of FX_PATCHES[key]) for (const [from, to] of [...patch].reverse()) old = old.replace(to, from);
