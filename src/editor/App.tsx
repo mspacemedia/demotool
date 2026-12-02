@@ -18,6 +18,7 @@ import { useVJ } from './vj/vjStore';
 import { ShadertoyImportHost } from './panels/ShadertoyImport';
 import { LibraryHost } from './library/Library';
 import { setDockApi } from './layout';
+import { startLiveSignals } from './live/liveSignals';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   viewport: () => <Viewport />,
@@ -43,6 +44,7 @@ const ownsSpace = (el: HTMLElement) => isTextEntry(el) || el.tagName === 'SELECT
 
 export function App() {
   const mode = useVJ((s) => s.mode);
+  useEffect(() => startLiveSignals(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;

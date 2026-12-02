@@ -48,6 +48,7 @@ Click **∿** next to a param to drive it from the music.
 | **Saw** | Ramp, with a period in beats |
 | **Tracker notes** | Jumps to 1 on each note of a tracker module, optionally only one **channel** and/or **instrument**. See [tracker sync](09-music-and-beats.md#tracker-sync). |
 | **Tracker pattern start** | Jumps to 1 each time the module starts a new pattern |
+| **Signal node** | Follows a [signal node](#signal-nodes) of the same scene: pick the node (and the lane, for the step sequencer) |
 
 The result is **base value + amount × source**:
 - The base is the static value or the keyframed curve, so keyframes and modulation combine.
@@ -61,6 +62,39 @@ Modulation is calculated from the song position, so it's identical in playback a
 - **Strobe:** Master Video fade → ∿ Beat pulse, amount 1, high sharpness.
 - **Breathing camera:** camera FOV → ∿ LFO, period 8 beats.
 - **Filter sweep:** Master Audio low-pass → keyframes over 16 bars.
+
+## Signal nodes
+Signal nodes make control values instead of pictures. Add them from the Graph's **Add node → Signals**, then click **∿** on any param of the same scene, choose **Signal node**, and pick the node. One signal can drive as many params as you like. The Inspector shows each signal's current value.
+
+| Node | What it gives |
+|---|---|
+| **Frequency band** | The level of any range of the music (**low** to **high** Hz). **floor** ignores quiet parts, **gain** and **power** shape it, **release** lets it fall slowly after a peak. |
+| **Envelope** | Attack, hold and decay, started by a **trigger**: every beat, every bar, every N beats (with an **offset**, e.g. 0.5 for off-beats), each hit, or a frequency band rising above a **threshold**. Times in seconds or beats. |
+| **Sample & hold** | A new random value between **min** and **max** at each trigger (same triggers as Envelope). **levels** rounds to a few values; **glide** slides between them; **seed** picks another sequence. |
+| **Step sequencer** | 16 steps × 4 lanes on the beat grid. Click a step to switch it on, Shift+click for half level, scroll to set the level, right-click to clear. **steps per beat**, **swing**, and a **shape**: gate, decaying pulse, or hold. Each lane is its own output (pick the lane in the modulator). |
+| **Euclidean rhythm** | **pulses** spread as evenly as possible over **steps**, turned by **rotation**: 3 in 8 is the tresillo, 5 in 8 the cinquillo. |
+| **LFO** | Sine, triangle, square, saw up / down, random steps or smooth random, with a **period** in beats and a **phase**. |
+| **Combine (math)** | Two signals wired into **a** and **b** (or constants), added, subtracted, multiplied, the larger or smaller, mixed or their difference; then **scale**, **offset** and an optional clamp to 0..1. |
+| **MIDI input** | A knob, fader, key or the pitch bend of a MIDI controller. Click **Connect MIDI** (Chrome or Edge), then **Learn** and move the control. |
+| **OSC input** | A number from TouchOSC, Max, Ableton, a phone… See [OSC](#osc). **input min / max** map the incoming range to 0..1. |
+
+Everything except live MIDI and OSC is calculated from the song position, like the other modulators, so it is the same when playing, seeking and exporting. Signal node settings can themselves be keyframed or modulated (even by another signal node).
+
+Frequency band, Envelope and Sample & hold can **listen to** the soundtrack or a stem: see [Stems](09-music-and-beats.md#stems).
+
+### Recording live input
+MIDI and OSC are live: the editor and VJ mode follow the controller, but the HTML player and video export can't. To keep a performance:
+1. Tick **● record** on the MIDI or OSC node.
+2. Play. While the transport runs, every move is written into the keys of the node's **value** (replacing the keys in the time you play over).
+3. Stop, and untick **record**. The player and export play the recorded keys; untick **live** to hear them in the editor too, or edit them like any other keys.
+
+A take is one undo step.
+
+### OSC
+Browsers can't receive OSC (it travels over UDP), so a small bridge passes it on:
+1. In a terminal in the project folder: `npm run osc-bridge`. It listens for OSC on UDP port **9000** (`npm run osc-bridge -- 7000` for another port) and talks to the editor on this computer only.
+2. Point your OSC app at this computer's IP address, port 9000.
+3. On the OSC input node, click **Learn** and move a control, or type the **address** (e.g. `/1/fader1`). **argument** picks which number of the message to use.
 
 ## The timeline
 - **Tracks:** scene clips on top, audio clips below them.

@@ -193,3 +193,43 @@ export function waveformPeaks(samples: Float32Array, buckets: number): Float32Ar
   }
   return out;
 }
+
+// ---- arbitrary frequency ranges (signal nodes) ----
+
+/** Spectrum analysis rate: levels are taken on a fixed 100-a-second grid so past values can be reused. */
+export const SPECTRUM_RATE = 100;
+const spectraBySource = new WeakMap<AnalysisSource, Map<number, Float32Array>>();
+
+/** dB-scaled (-60..0 dB -> 0..1) magnitude spectrum at grid frame f (FFT_SIZE / 2 bins), cached. */
+export function spectrumFrame(src: AnalysisSource, f: number): Float32Array {
+  let spectra = spectraBySource.get(src);
+  if (!spectra) spectraBySource.set(src, (spectra = new Map()));
+  const hit = spectra.get(f);
+  if (hit) return hit;
+  const center = Math.round((f / SPECTRUM_RATE) * src.sampleRate);
+  const start = center - FFT_SIZE / 2;
+  for (let i = 0; i < FFT_SIZE; i++) {
+    const idx = start + i;
+    re[i] = idx >= 0 && idx < src.samples.length ? src.samples[idx] * hann[i] : 0;
+    im[i] = 0;
+  }
+  fft(re, im);
+  const norm = 2 / (FFT_SIZE * 0.5);
+  const out = new Float32Array(FFT_SIZE / 2);
+  for (let b = 0; b < out.length; b++) out[b] = Math.min(1, Math.max(0, (20 * Math.log10(Math.hypot(re[b], im[b]) * norm + 1e-9) + 60) / 60));
+  if (spectra.size > 1200) spectra.delete(spectra.keys().next().value as number);
+  spectra.set(f, out);
+  return out;
+}
+
+/** Level 0..1 of the range lo..hi Hz at grid frame f: the mean of the dB-scaled bins. */
+export function rangeLevelAt(src: AnalysisSource | null, f: number, lo: number, hi: number): number {
+  if (!src || f < 0) return 0;
+  const s = spectrumFrame(src, f);
+  const binHz = src.sampleRate / FFT_SIZE;
+  const b0 = Math.max(1, Math.min(s.length - 1, Math.floor(Math.min(lo, hi) / binHz)));
+  const b1 = Math.max(b0, Math.min(s.length - 1, Math.ceil(Math.max(lo, hi) / binHz)));
+  let sum = 0;
+  for (let b = b0; b <= b1; b++) sum += s[b];
+  return sum / (b1 - b0 + 1);
+}

@@ -4,6 +4,7 @@ import type { AudioClip } from '../../engine/audioMix';
 import { MOD_SOURCES, modSignal, type Modulator, type ModSource } from '../../engine/modulation';
 import { channelBindings, type ChannelBinding, type TextureFilter, type TextureWrap } from '../../engine/channels';
 import { DEFORMABLE, inputEdges, nodeById, NODE_TYPES, paramSpecs } from '../../engine/graph/graph';
+import { isSignalType, signalChannels } from '../../engine/signals';
 import type { ParamSpec } from '../../engine/paramSpec';
 import { resolveParams } from '../../engine/params';
 import { MASTER_SCOPE, paramPath, TRANSITION_LABELS, TRANSITIONS, type Clip, type GraphNode, type Project, type TransitionType } from '../../engine/project';
@@ -12,6 +13,7 @@ import { useTime } from '../hooks';
 import { keyTimeNow, scopeTimeOffset } from '../keyTime';
 import { engine } from '../runtime';
 import { curveGroups, ToneCurveWidget } from './ToneCurveWidget';
+import { SignalPanel } from './SignalPanel';
 
 type KeyState = 'none' | 'automated' | 'keyed';
 
@@ -196,6 +198,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
       </div>
       {!liveEdit && (modOpen || mod) && (
         <ModEditor
+          signals={project.scenes.find((sc) => sc.id === scope)?.graph.nodes.filter((n) => isSignalType(n.type) && n.id !== node.id) ?? []}
           mod={mod}
           open={modOpen}
           range={max - min}
@@ -208,16 +211,20 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
 }
 
 /** Inline editor for a param's music/beat modulator. */
-function ModEditor({ mod, open, range, onChange, onToggle }: { mod: Modulator | undefined; open: boolean; range: number; onChange: (m: Modulator | null) => void; onToggle: () => void }) {
+/** "Envelope", or its name when it has one */
+const signalName = (n: GraphNode) => n.name || NODE_TYPES[n.type]?.label || n.type;
+
+function ModEditor({ mod, open, range, onChange, onToggle, signals }: { mod: Modulator | undefined; open: boolean; range: number; onChange: (m: Modulator | null) => void; onToggle: () => void; signals: GraphNode[] }) {
   const t = useTime(20);
   const f = engine.lastFrame;
   const project = useEditor((s) => s.project);
   void t;
-  const level = mod ? modSignal(mod, { fft: f.fft, beat: f.beat, beatsPerBar: project.beatsPerBar, hitAge: f.hitAge, trackerAge: f.trackerAge }) : 0;
+  const sigNode = mod?.source === 'signal' ? signals.find((n) => n.id === mod.node) : undefined;
+  const level = Math.min(1, Math.max(0, mod ? modSignal(mod, { fft: f.fft, beat: f.beat, beatsPerBar: project.beatsPerBar, hitAge: f.hitAge, trackerAge: f.trackerAge, signal: (id, lane) => { const v = engine.lastSignals.get(id) ?? [0]; return v[Math.min(lane, v.length - 1)] ?? 0; } }) : 0));
   if (!open && mod) {
     return (
       <div className="mod-summary" onClick={onToggle} title="Edit modulator">
-        ∿ {MOD_SOURCES.find((s) => s.value === mod.source)?.label} × {Number(mod.amount.toFixed(3))}
+        ∿ {sigNode ? `${signalName(sigNode)}${signalChannels(sigNode.type) > 1 ? ` lane ${(mod.lane ?? 0) + 1}` : ''}` : mod.source === 'signal' ? 'Signal (missing node)' : MOD_SOURCES.find((s) => s.value === mod.source)?.label} × {Number(mod.amount.toFixed(3))}
         <span className="meter">
           <i style={{ width: `${(level * 100).toFixed(0)}%` }} />
         </span>
@@ -243,6 +250,28 @@ function ModEditor({ mod, open, range, onChange, onToggle }: { mod: Modulator | 
             <input type="range" min={-range} max={range} step={range / 500} value={m.amount} onChange={(e) => set({ amount: Number(e.target.value) })} onPointerDown={beginGesture} onPointerUp={endGesture} />
             <input type="number" step={range / 100} value={Number(m.amount.toFixed(3))} onChange={(e) => set({ amount: Number(e.target.value) })} />
           </label>
+          {m.source === 'signal' && (
+            <label title="Which signal node of this scene drives the value (add them in the Graph: Add node → Signals)">
+              node
+              <select value={m.node ?? ''} onChange={(e) => set({ node: e.target.value || undefined, lane: 0 })}>
+                <option value="">{signals.length ? '— pick a signal node —' : '— no signal nodes in this scene —'}</option>
+                {signals.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {signalName(n)}
+                  </option>
+                ))}
+              </select>
+              {sigNode && signalChannels(sigNode.type) > 1 && (
+                <select value={m.lane ?? 0} onChange={(e) => set({ lane: Number(e.target.value) })}>
+                  {Array.from({ length: signalChannels(sigNode.type) }, (_, i) => (
+                    <option key={i} value={i}>
+                      lane {i + 1}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+          )}
           {m.source === 'note' && <TrackerFilter channel={m.channel ?? 0} instrument={m.instrument ?? 0} onChange={set} />}
           {(m.source === 'beat' || m.source === 'bar' || m.source === 'hit' || m.source === 'note' || m.source === 'pattern') && (
             <label title="Decay exponent: higher = shorter, punchier pulse">
@@ -433,6 +462,7 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
         </div>
       )}
       {node.type === 'shader' && <ChannelsEditor project={project} scope={scope} node={node} />}
+      {isSignalType(node.type) && <SignalPanel project={project} scope={scope} node={node} />}
     </>
   );
 }
@@ -697,6 +727,10 @@ function AudioClipProps({ clip, project }: { clip: AudioClip; project: Project }
         <span>
           <input type="number" step={beat} min={0.05} value={num(clip.duration)} onChange={(e) => set({ duration: Math.max(0.05, Number(e.target.value)) })} /> s
         </span>
+        <label title="Muted: not heard or exported, only analysed. The analysis-only clips of one track form a stem that Frequency band, Envelope and Sample & hold nodes can listen to (their 'listen to' setting)">Analysis only</label>
+        <label className="inline">
+          <input type="checkbox" checked={!!clip.analysisOnly} onChange={(e) => set({ analysisOnly: e.target.checked || undefined })} /> stem on track {clip.track} (muted)
+        </label>
         <label>Track</label>
         <input type="number" min={0} step={1} value={clip.track} onChange={(e) => set({ track: Math.max(0, Math.round(Number(e.target.value))) })} />
         <label>Gain</label>

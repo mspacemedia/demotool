@@ -4,6 +4,8 @@ import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, stereoWave, type AnalysisSou
 import { channelBindings, type ChannelBinding } from './channels';
 import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
 import { resolveParams } from './params';
+import type { ModContext } from './modulation';
+import { evalSignal, isSignalType, type SignalEnv } from './signals';
 import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
 import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
@@ -78,6 +80,8 @@ interface ShaderRuntime {
   simSigNode?: GraphNode;
   simSigAuto?: unknown;
   simSigMods?: unknown;
+  simSigGraph?: unknown;
+  simSigStems?: unknown;
   hist?: FrameHistory;
   histHead?: number;
   histG?: number;
@@ -239,6 +243,13 @@ export class Engine {
     for (const id of this.cameraRuntimes.keys()) if (!alive.has(id)) this.cameraRuntimes.delete(id);
   }
 
+  /** Analysis-only stems by timeline track (see renderStems). */
+  private stems = new Map<number, AnalysisSource>();
+  setStems(stems: Map<number, AnalysisSource>): void {
+    this.stems = stems;
+    this.sigMemo.clear();
+  }
+
   setAudio(audio: AnalysisSource | null): void {
     this.audio = audio;
     this.audioFrameT = Number.NaN;
@@ -357,10 +368,56 @@ export class Engine {
     if (rt.kind === 'image') rt.image.dispose();
   }
 
+  /** Live value of a MIDI / OSC signal node (set by the editor; the player leaves it unset and uses the keys). */
+  liveSignal?: (node: GraphNode) => number | undefined;
+  /** The latest value of each signal node (for meters in the editor). */
+  readonly lastSignals = new Map<string, number[]>();
+  private sigMemo = new Map<string, number[]>();
+
+  /** Evaluator for the signal nodes of a scene at this frame (memoised; a loop of wires gives 0). */
+  private signalFn(scene: Scene, ctx: FrameCtx): (nodeId: string, lane: number) => number {
+    const project = this.project!;
+    const env: SignalEnv = { audio: this.audio, stems: this.stems, hits: this.hits, bpm: project.bpm, beatsPerBar: project.beatsPerBar, live: this.liveSignal };
+    const keyT = ctx.keyT ?? ctx.local;
+    const stack = new Set<string>();
+    const evalNode = (id: string): number[] => {
+      const key = `${scene.id}:${id}:${ctx.t}:${keyT}`;
+      const memo = this.sigMemo.get(key);
+      if (memo) return memo;
+      const node = nodeById(scene.graph, id);
+      if (!node || !isSignalType(node.type) || stack.has(id)) return [0];
+      stack.add(id);
+      const mod: ModContext = { fft: ctx.fft, beat: ctx.beat, beatsPerBar: project.beatsPerBar, hitAge: ctx.hitAge, trackerAge: ctx.trackerAge, signal: (n, lane) => pick(evalNode(n), lane) };
+      const p = resolveParams(project, scene.id, node, keyT, mod);
+      const input = (port: string) => {
+        const e = scene.graph.edges.find((x) => x.to === id && x.toPort === port);
+        return e ? evalNode(e.from) : null;
+      };
+      const v = evalSignal(node, p, env, { t: ctx.t, beat: ctx.beat }, input);
+      stack.delete(id);
+      if (this.sigMemo.size > 2000) this.sigMemo.clear();
+      this.sigMemo.set(key, v);
+      this.lastSignals.set(id, v);
+      return v;
+    };
+    const pick = (v: number[], lane: number) => v[Math.min(Math.max(0, lane), v.length - 1)] ?? 0;
+    return (nodeId, lane) => pick(evalNode(nodeId), lane);
+  }
+
+  /** A signal node's value at the last drawn frame (for meters), with keyT = the scene's key time then. */
+  peekSignal(sceneId: string, nodeId: string, keyT: number): number[] {
+    const scene = this.project?.scenes.find((s) => s.id === sceneId);
+    if (!scene) return [0];
+    const f = this.lastFrame;
+    const fn = this.signalFn(scene, { t: f.t, local: keyT, keyT, beat: f.beat, fft: f.fft, hitAge: f.hitAge, trackerAge: f.trackerAge });
+    fn(nodeId, 0);
+    return this.lastSignals.get(nodeId) ?? [0];
+  }
+
   /** Resolved params incl. keyframes and music/beat modulators. */
   private params(scene: Scene, node: GraphNode, ctx: FrameCtx) {
     // keyframes of scene params live in scene-local time (they move with the clip)
-    let p = resolveParams(this.project!, scene.id, node, ctx.keyT ?? ctx.local, { fft: ctx.fft, beat: ctx.beat, beatsPerBar: this.project!.beatsPerBar, hitAge: ctx.hitAge, trackerAge: ctx.trackerAge });
+    let p = resolveParams(this.project!, scene.id, node, ctx.keyT ?? ctx.local, { fft: ctx.fft, beat: ctx.beat, beatsPerBar: this.project!.beatsPerBar, hitAge: ctx.hitAge, trackerAge: ctx.trackerAge, signal: this.signalFn(scene, ctx) });
     const o = this.paramOverrides.get(node.id);
     if (o) p = { ...p, ...o };
     this.frameParams.set(node.id, p);
@@ -583,18 +640,35 @@ export class Engine {
 
   private simSignature(rt: ShaderRuntime, scene: Scene, node: GraphNode): string {
     const p = this.project!;
-    if (rt.simSigNode === node && rt.simSigAuto === p.automation && rt.simSigMods === p.modulators && rt.simSig) return rt.simSig;
+    if (rt.simSigNode === node && rt.simSigGraph === scene.graph && rt.simSigAuto === p.automation && rt.simSigMods === p.modulators && rt.simSigStems === this.stems && rt.simSig) return rt.simSig;
     const parts: unknown[] = [node.data.code ?? '', node.data.channels ?? null, p.bpm, p.beatOffset];
-    for (const name of Object.keys(node.params).sort()) {
-      const v = node.params[name];
-      parts.push(name, v);
-      v.forEach((_, c) => {
-        const path = paramPath(scene.id, node.id, name, c);
-        parts.push(p.automation[path] ?? null, p.modulators?.[path] ?? null);
-      });
-    }
+    // the node, and every signal node that drives it (through modulators or wires), with their keys and modulators
+    const seen = new Set<string>();
+    const add = (n: GraphNode) => {
+      if (seen.has(n.id)) return;
+      seen.add(n.id);
+      if (n !== node) parts.push(n.id, n.type, n.data);
+      for (const name of Object.keys(n.params).sort()) {
+        const v = n.params[name];
+        parts.push(name, v);
+        v.forEach((_, c) => {
+          const path = paramPath(scene.id, n.id, name, c);
+          const m = p.modulators?.[path];
+          parts.push(p.automation[path] ?? null, m ?? null);
+          const src = m?.source === 'signal' && m.node ? nodeById(scene.graph, m.node) : undefined;
+          if (src) add(src);
+        });
+      }
+      for (const e of scene.graph.edges) if (e.to === n.id && isSignalType(n.type)) {
+        const src = nodeById(scene.graph, e.from);
+        if (src) add(src);
+      }
+    };
+    add(node);
     rt.simSig = JSON.stringify(parts);
     rt.simSigNode = node;
+    rt.simSigGraph = scene.graph;
+    rt.simSigStems = this.stems;
     rt.simSigAuto = p.automation;
     rt.simSigMods = p.modulators;
     return rt.simSig;
@@ -896,7 +970,10 @@ export class Engine {
     const modsAt = (t: number) => {
       const song = t + songOffset;
       if (song !== fftCache.t) fftCache.fft = fftBands(this.audio, song), (fftCache.t = song);
-      return { fft: fftCache.fft, beat: beatAt(song, project.bpm, project.beatOffset), beatsPerBar: project.beatsPerBar, hitAge: this.hits ? ageOf(this.hits, song) : Infinity, trackerAge: this.trackerAt(song) };
+      const beat = beatAt(song, project.bpm, project.beatOffset);
+      const hitAge = this.hits ? ageOf(this.hits, song) : Infinity;
+      const trackerAge = this.trackerAt(song);
+      return { fft: fftCache.fft, beat, beatsPerBar: project.beatsPerBar, hitAge, trackerAge, signal: this.signalFn(scene, { t: song, local: t, beat, fft: fftCache.fft, hitAge, trackerAge }) };
     };
     const hasMods = (n: GraphNode) => {
       const prefix = `${scene.id}/${n.id}/`;
@@ -935,9 +1012,11 @@ export class Engine {
     const host: EmitHost = {
       paramsAt: (t) => {
         const song = t + songOffset;
-        const mods = hasMods
-          ? { fft: fftBands(this.audio, song), beat: beatAt(song, project.bpm, project.beatOffset), beatsPerBar: project.beatsPerBar, hitAge: this.hits ? ageOf(this.hits, song) : Infinity, trackerAge: this.trackerAt(song) }
-          : undefined;
+        let mods: ModContext | undefined;
+        if (hasMods) {
+          const fft = fftBands(this.audio, song), beat = beatAt(song, project.bpm, project.beatOffset), hitAge = this.hits ? ageOf(this.hits, song) : Infinity, trackerAge = this.trackerAt(song);
+          mods = { fft, beat, beatsPerBar: project.beatsPerBar, hitAge, trackerAge, signal: this.signalFn(scene, { t: song, local: t, beat, fft, hitAge, trackerAge }) };
+        }
         return resolveParams(project, scene.id, node, t, mods);
       },
       beatAt: (t) => beatAt(t + songOffset, project.bpm, project.beatOffset),

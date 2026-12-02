@@ -33,6 +33,9 @@ All clips are mixed into one soundtrack. Playback, beat detection, `uFFT`, modul
 ### Master audio
 **Scenes → Master → Audio** has **volume**, **low-pass**, **high-pass** and **resonance**. Keyframe them for filter sweeps, drops and fade-outs.
 
+### Stems
+Mark an audio clip **analysis only** (in the Inspector) to mute it: it is not heard or exported, but signal nodes can listen to it. All analysis-only clips on one timeline track form one **stem**. Separate your track into drums, bass, vocals… with any stem-splitting tool, put each stem on its own track under the full mix, and set Frequency band, Envelope or Sample & hold nodes to **listen to** a stem. A vocal stem can then light the picture only when the singer sings, and a drum stem gives clean triggers even in a busy mix. Analysis-only clips are drawn in amber on the Timeline. They do go into the HTML export (the player needs them to calculate the same signals).
+
 ## The beat grid
 When music loads, its **tempo** and **first downbeat** are detected. The grid drives:
 - the bar/beat ruler and snapping,

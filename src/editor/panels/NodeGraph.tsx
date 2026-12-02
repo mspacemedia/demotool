@@ -58,7 +58,7 @@ function DemoEdge(props: EdgeProps) {
 }
 const edgeTypes = { demo: DemoEdge };
 
-const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c' };
+const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341' };
 const ICON: Record<string, string> = { image: '▨', scroller: '≋', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣' };
 
 type DemoData = { node: GraphNode; errors: number };

@@ -47,7 +47,7 @@ const FX_GROUP: Record<string, string> = {
   merge: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -99,7 +99,7 @@ function splitLabel(label: string): [string, string] {
   return m ? [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1)] : [label, ''];
 }
 
-const NODE_ICON = { image: '#6aa8ff', d3: '#ffb35c' };
+const NODE_ICON = { image: '#6aa8ff', d3: '#ffb35c', signal: '#e0c341' };
 
 export function buildCatalog(project: Project, currentSceneId: string | null): LibItem[] {
   const items: LibItem[] = [];
@@ -140,6 +140,16 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:light', '3D', 'Light', 'Directional, point, spot, ambient or hemisphere', '☀', NODE_ICON.d3);
   node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
   node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
+  // signals: control values that drive params (pick them in a param's ∿ modulator: Signal node)
+  node('type:sigBand', 'Signals', 'Frequency band', 'Level of any Hz range of the music, with release', '▁▃▇', NODE_ICON.signal);
+  node('type:sigEnvelope', 'Signals', 'Envelope', 'Attack, hold and decay on beats, bars, hits or a band threshold', '⋀', NODE_ICON.signal);
+  node('type:sigSampleHold', 'Signals', 'Sample & hold', 'A new random value on every beat, bar or hit', '⊓⊔', NODE_ICON.signal);
+  node('type:sigSequencer', 'Signals', 'Step sequencer', '16 steps, 4 lanes, locked to the beat grid', '▦', NODE_ICON.signal);
+  node('type:sigEuclid', 'Signals', 'Euclidean rhythm', 'N pulses spread evenly over M steps, with rotation', '◔', NODE_ICON.signal);
+  node('type:sigLfo', 'Signals', 'LFO', 'Sine, triangle, square, saw or random, in beats', '∿', NODE_ICON.signal);
+  node('type:sigMath', 'Signals', 'Combine (math)', 'Add, multiply, max, mix… two signals', '±', NODE_ICON.signal);
+  node('type:sigMidi', 'Signals', 'MIDI input', 'A knob, fader or key of a MIDI controller; record it to keys', '🎛', NODE_ICON.signal);
+  node('type:sigOsc', 'Signals', 'OSC input', 'A value from TouchOSC, Max, Ableton… (needs the OSC bridge)', '⇄', NODE_ICON.signal);
   for (const a of project.assets.filter((x) => x.kind === 'model')) node(`model:${a.id}`, '3D', a.name.replace(/\.[^.]+$/, ''), 'Model asset', '⬟', NODE_ICON.d3);
   for (const s of project.scenes.filter((x) => x.id !== currentSceneId)) node(`scene:${s.id}`, 'Other scenes', s.name, "This scene's final picture, as an image input", '◐', NODE_ICON.image);
   // vertex deforms

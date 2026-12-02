@@ -1,6 +1,6 @@
 // Standalone demo player: engine + embedded project/assets, no editor.
 import { analysisFrom } from '../engine/audio';
-import { audioEnd, renderAudioTimeline } from '../engine/audioMix';
+import { audioEnd, playbackClips, renderAudioTimeline, renderStems } from '../engine/audioMix';
 import { Engine } from '../engine/engine';
 import { DEFAULT_HITS, hitStrength, hitTimes } from '../engine/hits';
 import { decodeImage, parseModel } from '../engine/loaders';
@@ -85,7 +85,9 @@ async function main() {
   );
   // the same layered-audio mix as the editor
   if (project.audioClips.length) {
-    const mix = await renderAudioTimeline(project.audioClips, audioBuffers, Math.max(project.duration, audioEnd(project.audioClips)), transport.ctx.sampleRate);
+    const length = Math.max(project.duration, audioEnd(project.audioClips));
+    const mix = await renderAudioTimeline(playbackClips(project.audioClips), audioBuffers, length, transport.ctx.sampleRate);
+    engine.setStems(await renderStems(project.audioClips, audioBuffers, length, transport.ctx.sampleRate));
     const src = analysisFrom(mix);
     const samples = src.samples;
     engine.setAudio(src);

@@ -7,7 +7,7 @@ import { decodeMusic, moduleInfo, setOpenmptLoader, TrackerSync } from '../engin
 import { resolveParams } from '../engine/params';
 import { activeClip, MASTER_SCOPE, type AssetRef } from '../engine/project';
 import { beatAt, snapToBeat, timeOfBeat, Transport } from '../engine/transport';
-import { audioEnd, renderAudioTimeline } from '../engine/audioMix';
+import { audioEnd, playbackClips, renderAudioTimeline, renderStems } from '../engine/audioMix';
 import { DEFAULT_HITS, hitStrength, hitTimes } from '../engine/hits';
 import { getAsset, putAsset } from './io/assets';
 import { AssetLoader } from './io/assetLoader';
@@ -140,6 +140,7 @@ export async function rebuildMix(): Promise<void> {
     analysis = null;
     peaks = null;
     engine.setAudio(null);
+    engine.setStems(new Map());
     transport.setBuffer(null);
     transport.duration = p.duration;
     scheduleHits();
@@ -149,8 +150,10 @@ export async function rebuildMix(): Promise<void> {
   await Promise.all([...new Set(p.audioClips.map((c) => c.assetId))].map(decodeAsset));
   if (gen !== mixGen) return;
   const length = Math.max(p.duration, audioEnd(p.audioClips));
-  const mix = await renderAudioTimeline(p.audioClips, audioBuffers, length, transport.ctx.sampleRate);
+  const mix = await renderAudioTimeline(playbackClips(p.audioClips), audioBuffers, length, transport.ctx.sampleRate);
+  const stems = await renderStems(p.audioClips, audioBuffers, length, transport.ctx.sampleRate);
   if (gen !== mixGen) return;
+  engine.setStems(stems);
   const sync = new TrackerSync(p.audioClips, (id) => moduleInfo.get(audioBuffers.get(id)!)?.tracker);
   trackerState.sync = sync.empty ? null : sync;
   engine.setTracker(trackerState.sync);

@@ -4,7 +4,7 @@
 import { hitPulse } from './hits';
 import type { SyncFilter } from './tracker';
 
-export type ModSource = 'bass' | 'lowmid' | 'highmid' | 'treble' | 'beat' | 'bar' | 'hit' | 'lfo' | 'saw' | 'note' | 'pattern';
+export type ModSource = 'bass' | 'lowmid' | 'highmid' | 'treble' | 'beat' | 'bar' | 'hit' | 'lfo' | 'saw' | 'note' | 'pattern' | 'signal';
 
 export const MOD_SOURCES: { value: ModSource; label: string }[] = [
   { value: 'bass', label: 'Bass (FFT)' },
@@ -18,6 +18,7 @@ export const MOD_SOURCES: { value: ModSource; label: string }[] = [
   { value: 'saw', label: 'Saw ramp (beat-synced)' },
   { value: 'note', label: 'Tracker notes (module)' },
   { value: 'pattern', label: 'Tracker pattern start (module)' },
+  { value: 'signal', label: 'Signal node (this scene)' },
 ];
 
 export interface Modulator {
@@ -30,6 +31,9 @@ export interface Modulator {
   /** tracker notes: only this channel / instrument (1-based, 0 or missing = any) */
   channel?: number;
   instrument?: number;
+  /** signal: the signal node's id, and which of its outputs (0-based; the sequencer has 4 lanes) */
+  node?: string;
+  lane?: number;
 }
 
 export interface ModContext {
@@ -40,6 +44,8 @@ export interface ModContext {
   hitAge?: number;
   /** seconds since the last tracker event matching the filter (missing = no module) */
   trackerAge?: (f: SyncFilter) => number;
+  /** value of a signal node of the current scene (missing = no signals, 0) */
+  signal?: (nodeId: string, lane: number) => number;
 }
 
 const fract = (x: number) => x - Math.floor(x);
@@ -69,6 +75,8 @@ export function modSignal(m: Modulator, ctx: ModContext): number {
       return hitPulse(ctx.trackerAge?.({ kind: 'pattern' }) ?? Infinity, m.sharpness ?? 4);
     case 'saw':
       return fract(ctx.beat / Math.max(0.01, m.rate ?? 1));
+    case 'signal':
+      return m.node && ctx.signal ? ctx.signal(m.node, m.lane ?? 0) : 0;
   }
 }
 

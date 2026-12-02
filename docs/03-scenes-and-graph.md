@@ -63,7 +63,9 @@ Ports are coloured by type, and a wire only connects matching colours:
 
 **3D nodes:** Camera, Light, Mesh, 3D Text, Model. See [3D scenes](05-3d.md).
 
-**Add a node** with **+ Add node** in the Graph bar. It opens the [library](02-interface.md#the-library) with three tabs: nodes and 3D (shader, Render 3D, images, camera, mesh, text, light, array, particles, models, other scenes), scene presets and effects.
+**Signal nodes** (yellow): control values, not pictures: frequency band, envelope, sample & hold, step sequencer, Euclidean rhythm, LFO, combine, MIDI and OSC input. They drive params through the ∿ modulator (source *Signal node*), and the yellow **value** ports wire signals into Combine. See [signal nodes](08-animation.md#signal-nodes).
+
+**Add a node** with **+ Add node** in the Graph bar. It opens the [library](02-interface.md#the-library) with three tabs: nodes and 3D (shader, Render 3D, images, camera, mesh, text, light, array, particles, models, signals, other scenes), scene presets and effects.
 
 ### Image node
 Shows an image asset. Import the file in **Assets**, then add it with **+ Add node → Image → <name>**, or with **+ Background image…** in the Outliner of a 3D scene. Pick or change the file in the Inspector. Wire its output anywhere an image goes: the Output, a Render 3D background, a 3D object's image input, a shader's `iChannel`, Merge layers or a mask.

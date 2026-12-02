@@ -219,6 +219,9 @@ A deform shader can only move the vertices that exist, so give the object enough
 - **Displace by map** effect: bends iChannel0 by iChannel1, for example a Render 3D of letters refracting the scene behind them.
 - **Wires:** to disconnect one, right-click it, double-click it, or hover it and click ×. Drag a wire's end off its port to unplug it, or onto another port to move it.
 
+## Signal nodes
+Control values that drive any param through its ∿ modulator: frequency band (any Hz range, from the soundtrack or a muted analysis-only stem), envelope (on beats, bars, hits or a band threshold), sample & hold, 16-step × 4-lane sequencer, Euclidean rhythm, LFO, combine (math), and live MIDI / OSC input (`npm run osc-bridge`) that can be recorded into keys for the player and export.
+
 ## Shader presets
 Forty-eight effects, all editable with `[expose]` params:
 - **Classic:** plasma, plasma rings with feedback trails, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, vector dot sphere, Truchet tiles, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree, Mandelbrot zoom, neon ribbons.

@@ -111,3 +111,16 @@ export function hitAge(times: readonly number[], t: number): number {
 
 /** The 0..1 pulse a hit gives (1 at the hit, decaying): what uHit and the "Hits" modulator use. */
 export const hitPulse = (age: number, sharpness = 4) => (Number.isFinite(age) ? Math.exp(-age * sharpness * 2) : 0);
+
+/** Index of the last hit at or before t (-1 if none). */
+export function hitIndex(times: readonly number[], t: number): number {
+  let lo = 0;
+  let hi = times.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) (found = mid), (lo = mid + 1);
+    else hi = mid - 1;
+  }
+  return found;
+}

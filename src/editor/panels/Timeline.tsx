@@ -312,7 +312,9 @@ export function Timeline() {
         const x1 = xOf(c.start + c.duration);
         if (x1 < 0 || x0 > w) continue;
         const sel = c.id === st.selectedAudioClipId;
-        ctx.fillStyle = sel ? '#1f6b63' : '#1a4a46';
+        // analysis-only clips (stems): muted, drawn in amber
+        const stem = !!c.analysisOnly;
+        ctx.fillStyle = stem ? (sel ? '#5a4a1e' : '#3d3418') : sel ? '#1f6b63' : '#1a4a46';
         ctx.fillRect(x0 + 1, y, x1 - x0 - 2, ROW);
         ctx.save();
         ctx.beginPath();
@@ -322,7 +324,7 @@ export function Timeline() {
         const buf = audioBuffers.get(c.assetId);
         if (pk && buf) {
           const n = pk.length / 2;
-          ctx.fillStyle = '#5fd4c8';
+          ctx.fillStyle = stem ? '#e0c341' : '#5fd4c8';
           const mid = y + ROW / 2;
           for (let px = Math.max(0, Math.floor(x0)); px < Math.min(w, x1); px++) {
             const ft = c.offset + (tOf(px) - c.start);

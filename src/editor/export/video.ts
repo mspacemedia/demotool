@@ -59,6 +59,9 @@ export async function renderVideo(opts: VideoOptions, onProgress: (done: number,
   const editorView = engine.editorView;
   engine.editorView = null;
   engine.paramOverrides.clear();
+  // MIDI / OSC nodes play their recorded keys, as in the player
+  const liveSignal = engine.liveSignal;
+  engine.liveSignal = undefined;
   try {
     engine.setSize(opts.width, opts.height, 1);
     const output = new Output({ format: fmt.format, target: new BufferTarget() });
@@ -98,6 +101,7 @@ export async function renderVideo(opts: VideoOptions, onProgress: (done: number,
   } finally {
     setExporting(false);
     engine.editorView = editorView;
+    engine.liveSignal = liveSignal;
     engine.setSize(prevW || 640, prevH || 360, Math.min(window.devicePixelRatio, 2));
     transport.seek(resumeAt);
     if (wasPlaying) transport.play();

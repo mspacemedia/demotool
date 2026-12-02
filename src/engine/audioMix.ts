@@ -1,6 +1,9 @@
 // Layered audio: audio clips on audio tracks, mixed (with gain, fades and in-points) into ONE buffer.
 // Everything else (playback, beat detection, uFFT / audio textures, video export, the HTML player) uses that mix,
-// so they all hear exactly the same thing.
+// so they all hear exactly the same thing. Clips marked "analysis only" are left out of it: each track's
+// analysis-only clips become a stem that signal nodes can listen to (renderStems).
+
+import { analysisFrom, type AnalysisSource } from './audio';
 
 export interface AudioClip {
   id: string;
@@ -16,7 +19,15 @@ export interface AudioClip {
   /** seconds; overlapping a fade-out with the next clip's fade-in crossfades between them */
   fadeIn: number;
   fadeOut: number;
+  /** muted: only analysed (a stem for signal nodes), not heard or exported */
+  analysisOnly?: boolean;
 }
+
+/** The clips that are heard (analysis-only stems left out). */
+export const playbackClips = (clips: AudioClip[]) => clips.filter((c) => !c.analysisOnly);
+
+/** Tracks that hold analysis-only clips (stems), in order. */
+export const stemTracks = (clips: AudioClip[]) => [...new Set(clips.filter((c) => c.analysisOnly).map((c) => c.track))].sort((a, b) => a - b);
 
 /** End of the last audio clip (0 if none). */
 export function audioEnd(clips: AudioClip[]): number {
@@ -52,4 +63,21 @@ export async function renderAudioTimeline(clips: AudioClip[], buffers: Map<strin
     src.start(when, Math.max(0, skip), Math.max(0, end - when));
   }
   return ctx.startRendering();
+}
+
+/** Each track's analysis-only clips mixed into a stem and analysed (for signal nodes that listen to a stem). */
+export async function renderStems(clips: AudioClip[], buffers: Map<string, AudioBuffer>, length: number, sampleRate: number): Promise<Map<number, AnalysisSource>> {
+  const out = new Map<number, AnalysisSource>();
+  for (const track of stemTracks(clips)) {
+    const mix = await renderAudioTimeline(
+      clips.filter((c) => c.analysisOnly && c.track === track),
+      buffers,
+      length,
+      sampleRate,
+    );
+    const src = analysisFrom(mix);
+    // stems are only analysed for levels: drop the stereo channels to save memory
+    out.set(track, { samples: src.samples, sampleRate: src.sampleRate });
+  }
+  return out;
 }

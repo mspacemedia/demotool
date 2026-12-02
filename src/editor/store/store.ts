@@ -66,6 +66,8 @@ export interface EditorState {
   /** stop a node sharing its settings with its linked copies */
   unlinkNode(nodeId: string): void;
   toggleKey(sceneId: string, nodeId: string, name: string, t: number, current: number[]): void;
+  /** Recording (MIDI / OSC): replace the keys of one param component between from and to with these (linear). */
+  recordKeys(sceneId: string, nodeId: string, name: string, component: number, from: number, to: number, keys: [number, number][]): void;
   setCurve(path: string, curve: Curve | null): void;
   /** back to the spec default, removing keyframes and modulators (all params when names is omitted) */
   resetParams(nodeId: string, names?: string[]): void;
@@ -441,6 +443,14 @@ export const useEditor = create<EditorState>()(
             const curve = p.automation[path];
             if (curve) p.automation[path] = setKey(curve, t, v, 'smooth', 1e-3);
           });
+        }),
+      recordKeys: (sceneId, nodeId, name, component, from, to, keys) =>
+        edit(`rec:${nodeId}:${name}`, (p) => {
+          const path = paramPath(sceneId, nodeId, name, component);
+          const old = p.automation[path]?.keys ?? [];
+          const kept = old.filter((k) => k.t < from - 1e-4 || k.t > to + 1e-4);
+          const next = [...kept, ...keys.map(([t, v]) => ({ t, v, interp: 'linear' as const }))].sort((a, b) => a.t - b.t);
+          if (next.length) p.automation[path] = { keys: next };
         }),
       toggleKey: (sceneId, nodeId, name, t, current) =>
         edit('', (p, s) => {

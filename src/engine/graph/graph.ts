@@ -2,14 +2,16 @@ import { param, type ParamSpec } from '../paramSpec';
 import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
 import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
+import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 
 /**
  * Port types:
  *  image  - a texture (shader output, 3D render, effect)
  *  object - a 3D object to place in a Render 3D node (model, mesh, light)
  *  camera - a camera for a Render 3D node
+ *  value  - a control signal (1-4 numbers per frame) from a signal node
  */
-export type PortType = 'image' | 'object' | 'camera';
+export type PortType = 'image' | 'object' | 'camera' | 'value';
 
 export interface PortDef {
   type: PortType;
@@ -17,7 +19,7 @@ export interface PortDef {
   multi?: boolean;
 }
 
-export type NodeCategory = 'image' | 'effect' | '3d' | 'output' | 'audio';
+export type NodeCategory = 'image' | 'effect' | '3d' | 'output' | 'audio' | 'signal';
 
 export interface NodeTypeDef {
   type: string;
@@ -478,6 +480,18 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     ],
   },
 };
+
+// signal nodes: control values, evaluated in TS (signals.ts); they drive params through modulators
+for (const [type, params] of Object.entries(SIGNAL_PARAMS)) {
+  NODE_TYPES[type] = {
+    type,
+    label: SIGNAL_LABELS[type],
+    category: 'signal',
+    inputs: type === 'sigMath' ? { a: { type: 'value' }, b: { type: 'value' } } : {},
+    outputs: { value: 'value' },
+    params,
+  };
+}
 
 /** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
 export const DEFORMABLE = new Set(['mesh', 'text', 'model']);

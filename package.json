@@ -16,7 +16,8 @@
     "predev": "npm run build:player",
     "build:shell": "node scripts/build-shell.mjs",
     "build:demo": "node scripts/build-demo.mjs",
-    "build:site": "node scripts/build-site.mjs"
+    "build:site": "node scripts/build-site.mjs",
+    "osc-bridge": "node scripts/osc-bridge.mjs"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
