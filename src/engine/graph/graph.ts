@@ -1,11 +1,12 @@
 import { param, type ParamSpec } from '../paramSpec';
+import { C64_NAMES, MACHINE_NAMES } from '../render/retroMachines';
 import { PIN_MODES } from '../physics/cloth';
 import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
 import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
-import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, TERRAIN_MODES } from '../render/geometry/spline';
+import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
  * Port types:
@@ -211,7 +212,15 @@ const particleParams = (): ParamSpec[] => [
   param('turbFreq', 'float', 1, { min: 0.1, max: 10, label: 'turb freq' }),
   param('floor', 'float', 0, { toggle: true, tooltip: 'Particles stop at the floor height instead of falling through' }),
   param('floorHeight', 'float', 0, { min: -10, max: 10, label: 'floor height' }),
-  param('life', 'float', 2, { min: 0.05, max: 20, unit: 's', header: 'Life' }),
+  param('flock', 'float', 0, { toggle: true, header: 'Flock', label: 'boids', tooltip: 'Particles flock like birds or fish, steering by their neighbours (gravity is ignored; fields push and attract them)' }),
+  param('separation', 'float', 1, { min: 0, max: 5, tooltip: 'How strongly they keep apart' }),
+  param('alignment', 'float', 1, { min: 0, max: 5, tooltip: 'How strongly they fly the same way as their neighbours' }),
+  param('cohesion', 'float', 0.5, { min: 0, max: 5, tooltip: 'How strongly they gather together' }),
+  param('flockRadius', 'float', 0.8, { min: 0.05, max: 5, label: 'sight', tooltip: 'How far each one sees its neighbours' }),
+  param('flockSpeed', 'float', 3, { min: 0.1, max: 30, label: 'top speed' }),
+  param('home', 'float', 1, { min: 0, max: 10, tooltip: 'Pull back towards the emitter (move the emitter to lead the flock)' }),
+  param('range', 'float', 4, { min: 0, max: 50, tooltip: 'Beyond this distance from the emitter the pull home grows strongly (0 = no edge)' }),
+  param('life', 'float', 2, { min: 0.05, max: 60, unit: 's', header: 'Life' }),
   param('lifeRandom', 'float', 0.3, { min: 0, max: 1, label: 'life random' }),
   param('particle', 'int', 0, { options: PARTICLE_SHAPES, header: 'Look', label: 'shape', tooltip: 'Used when no object is wired into the "object" input (a wired object lends its shape and material)' }),
   param('sizeStart', 'float', 0.08, { min: 0, max: 2, label: 'size start' }),
@@ -445,6 +454,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('profileTwist', 'float', 0, { min: -3600, max: 3600, ...deg, label: 'twist', tooltip: 'Turn of the profile from the start of the path to its end' }),
       param('taper', 'float', 1, { min: 0, max: 4, tooltip: 'Size of the profile at the end of the path (1 = no taper, 0 = a point)' }),
       param('caps', 'float', 1, { toggle: true, tooltip: 'Close the ends' }),
+      param('lines', 'int', 0, { options: SWEEP_LINES, header: 'Line drawing', label: 'lines', tooltip: "What the outline render styles draw (set Render style to Outlines). Rings: the cross-section once per step, the classic vector tube / worm" }),
+      param('ringEvery', 'int', 1, { min: 1, max: 64, step: 1, label: 'ring every', tooltip: 'Draw every n-th ring' }),
       ...transform(),
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
@@ -536,6 +547,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('sides', 'int', 8, { min: 3, max: 32, step: 1, tooltip: 'Tube: smoothness around' }),
       param('width', 'float', 0.3, { min: 0, max: 5, tooltip: 'Ribbon: width at the head' }),
       param('taper', 'float', 0, { min: 0, max: 2, tooltip: 'Size at the tail (0 = a point, 1 = as thick as the head)' }),
+      param('lines', 'int', 0, { options: SWEEP_LINES, header: 'Line drawing', label: 'lines', tooltip: "What the outline render styles draw (set Render style to Outlines). Rings: the cross-section once per step, the classic vector tube / worm" }),
+      param('ringEvery', 'int', 1, { min: 1, max: 64, step: 1, label: 'ring every', tooltip: 'Draw every n-th ring' }),
       ...transform(),
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
@@ -681,6 +694,34 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('groundColor', 'vec3', [0.1, 0.08, 0.15], { color: true, tooltip: 'Hemisphere light ground colour' }),
     ],
   },
+  text2d: {
+    type: 'text2d',
+    label: 'Text',
+    category: 'effect',
+    inputs: { image: { type: 'image' } },
+    outputs: { image: 'image' },
+    primaryInput: 'image',
+    params: [
+      param('position', 'vec2', [0.5, 0.5], { min: 0, max: 1, header: 'Placement', tooltip: 'Where the text sits (0..1 of the screen; 0,0 = bottom left). Align decides which part of the text is there' }),
+      param('size', 'float', 0.12, { min: 0.01, max: 1, tooltip: 'Font size as a part of the screen height (capitals are a bit smaller than this)' }),
+      param('rotation', 'float', 0, { min: -180, max: 180, ...deg }),
+      param('align', 'int', 1, { options: ['Left', 'Centre', 'Right'] }),
+      param('tracking', 'float', 0, { min: -0.3, max: 2, header: 'Letters', label: 'letter spacing', tooltip: 'Extra space between letters, in text heights' }),
+      param('lineHeight', 'float', 1.2, { min: 0.5, max: 3, label: 'line spacing' }),
+      param('crisp', 'float', 0, { toggle: true, label: 'crisp pixels', tooltip: 'Hard pixel edges, no smoothing: for pixel fonts, blown up big' }),
+      param('color', 'vec3', [1, 1, 1], { color: true, header: 'Look', label: 'colour', tooltip: 'Colour at the top of each line' }),
+      param('colorBottom', 'vec3', [1, 1, 1], { color: true, label: 'bottom colour', tooltip: 'Colour at the bottom of each line (the same as colour = no gradient)' }),
+      param('opacity', 'float', 1, { min: 0, max: 1 }),
+      param('outline', 'float', 0, { min: 0, max: 0.2, tooltip: 'Outline width, in text heights' }),
+      param('outlineColor', 'vec3', [0, 0, 0], { color: true, label: 'outline colour' }),
+      param('shadow', 'vec2', [0, 0], { min: -0.5, max: 0.5, tooltip: 'Drop shadow offset (x, y), in text heights. 0, 0 = none' }),
+      param('shadowColor', 'vec3', [0, 0, 0], { color: true, label: 'shadow colour' }),
+      param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Typewriter: how much of the text shows (keyframe it from 0 to 1)' }),
+      param('typeRate', 'float', 0, { min: 0, max: 60, unit: '/s', label: 'type speed', tooltip: 'Above 0: type the text on by itself, this many letters a second (instead of reveal)' }),
+      param('typeDelay', 'float', 0, { min: 0, max: 30, unit: 's', label: 'type delay', tooltip: 'Seconds into the clip before typing starts' }),
+      param('blink', 'float', 0, { min: 0, max: 10, unit: 'Hz', tooltip: 'Flash on and off this many times a second (0 = steady)' }),
+    ],
+  },
   scroller: {
     type: 'scroller',
     label: 'Scroller',
@@ -734,6 +775,30 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('strength', 'float', 0.8, { min: 0, max: 4 }),
       param('radius', 'float', 0.6, { min: 0, max: 1 }),
       param('tint', 'vec3', [1, 1, 1], { color: true }),
+    ],
+  },
+  retro: {
+    type: 'retro',
+    label: 'Retro machine',
+    category: 'effect',
+    inputs: { image: { type: 'image' } },
+    outputs: { image: 'image' },
+    primaryInput: 'image',
+    params: [
+      param('machine', 'int', 0, { options: MACHINE_NAMES, header: 'Machine', tooltip: "The computer to imitate: its resolution and pixel shape, its colours, and its colour-cell limits (attribute clash)" }),
+      param('colours', 'int', 0, { min: 0, max: 256, step: 1, tooltip: 'Machines that pick their colours: use fewer than the machine allows (0 = as many as it allows)' }),
+      param('background', 'int', 0, { options: ['Most common colour', ...C64_NAMES], tooltip: 'C64 multicolour: the background colour every cell shares' }),
+      param('ditherSize', 'int', 2, { options: ['None', 'Ordered 2×2', 'Ordered 4×4', 'Ordered 8×8'], header: 'Dither', label: 'pattern', tooltip: 'Mix neighbouring colours in a pattern to fake the ones the machine lacks' }),
+      param('ditherAmount', 'float', 0.6, { min: 0, max: 2, label: 'amount' }),
+      param('brightness', 'float', 0, { min: -1, max: 1, header: 'Picture', tooltip: 'Before the colours are reduced' }),
+      param('contrast', 'float', 1, { min: 0, max: 3 }),
+      param('saturation', 'float', 1.2, { min: 0, max: 3 }),
+      param('fit', 'int', 1, { options: ['Fill the frame', 'Machine screen shape', 'Machine screen with border'], header: 'Screen', tooltip: 'Fill the frame stretches the pixels. The machine shapes keep its 4:3 screen, cropping the picture to fit, pillarboxed' }),
+      param('borderColor', 'vec3', [0, 0, 0], { color: true, label: 'border colour' }),
+      param('amount', 'float', 1, { min: 0, max: 1, tooltip: 'Mix with the original' }),
+      param('customSize', 'vec2', [320, 200], { min: 8, max: 1920, step: 1, header: 'Custom machine', label: 'size' }),
+      param('customColours', 'int', 16, { min: 2, max: 256, step: 1, label: 'colours' }),
+      param('customBits', 'int', 4, { min: 1, max: 8, step: 1, label: 'bits per channel', tooltip: '1 = 8 colours to choose from, 3 = 512 (Atari ST), 4 = 4096 (Amiga), 8 = all' }),
     ],
   },
   pixelsort: {

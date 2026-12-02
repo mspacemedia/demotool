@@ -2,11 +2,24 @@
 import opentype from 'opentype.js';
 import * as THREE from 'three';
 import orbitronUrl from '@fontsource/orbitron/files/orbitron-latin-900-normal.woff?url';
+import pressStartUrl from '@fontsource/press-start-2p/files/press-start-2p-latin-400-normal.woff?url';
+import silkscreenUrl from '@fontsource/silkscreen/files/silkscreen-latin-400-normal.woff?url';
+import silkscreenBoldUrl from '@fontsource/silkscreen/files/silkscreen-latin-700-normal.woff?url';
+import vt323Url from '@fontsource/vt323/files/vt323-latin-400-normal.woff?url';
 
 export const DEFAULT_FONT = 'default';
 
+/** Fonts that come with the tool (all SIL Open Font Licence). Keys are stored in a node's fontAssetId. */
+export const BUILTIN_FONTS: { key: string; label: string; url: string }[] = [
+  { key: DEFAULT_FONT, label: 'Orbitron (built-in)', url: orbitronUrl },
+  { key: 'builtin:pressstart2p', label: 'Press Start 2P (8-bit pixel, built-in)', url: pressStartUrl },
+  { key: 'builtin:silkscreen', label: 'Silkscreen (small pixel, built-in)', url: silkscreenUrl },
+  { key: 'builtin:silkscreenbold', label: 'Silkscreen Bold (chunky pixel, built-in)', url: silkscreenBoldUrl },
+  { key: 'builtin:vt323', label: 'VT323 (terminal, built-in)', url: vt323Url },
+];
+const builtinLoads = new Map<string, Promise<void>>();
+
 const fonts = new Map<string, opentype.Font>();
-let defaultLoading: Promise<void> | null = null;
 let onFontLoaded: (() => void) | null = null;
 
 /** Notified when a font finishes loading (text nodes rebuild). */
@@ -44,14 +57,18 @@ export function cssFontFamily(key: string): string | null {
 export function getFont(key: string): opentype.Font | undefined {
   const f = fonts.get(key);
   if (f) return f;
-  if (key !== DEFAULT_FONT) return getFont(DEFAULT_FONT);
-  if (!defaultLoading) {
-    defaultLoading = fetch(orbitronUrl)
-      .then((r) => r.arrayBuffer())
-      .then((buf) => registerFont(DEFAULT_FONT, buf))
-      .catch((err) => console.error('Default font failed to load', err));
-  }
-  return undefined;
+  const builtin = BUILTIN_FONTS.find((b) => b.key === key);
+  if (!builtin) return getFont(DEFAULT_FONT); // an imported font not loaded (yet): the default stands in
+  if (!builtinLoads.has(key))
+    builtinLoads.set(
+      key,
+      fetch(builtin.url)
+        .then((r) => r.arrayBuffer())
+        .then((buf) => registerFont(key, buf))
+        .catch((err) => console.error(`Font ${builtin.label} failed to load`, err)),
+    );
+  // the default stands in while a built-in font loads
+  return key === DEFAULT_FONT ? undefined : getFont(DEFAULT_FONT);
 }
 
 export interface Letter {

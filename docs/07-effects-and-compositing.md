@@ -39,7 +39,14 @@ Available effects:
   - **Painterly (Kuwahara):** flat areas turn into brush strokes while edges stay sharp. **anisotropy** stretches the strokes along edges and flowing lines; **sharpness** makes the strokes crisper.
   - **Riso print:** the picture separated into two or three spot inks (pink, blue and yellow to start), each screened as dots or grain and slightly out of register, on textured paper. **jitter** shifts the layers every frame.
 - **Rhythm:** beat strobe / invert.
-- **Text:** sine scroller. Its **mirror** adds a water-style reflection. **mirror offset** sets how far below the text the water line is (in text heights; raise it when a big wave dips the letters into their reflection, and raise **y** with it if the reflection goes off-screen), and **mirror fade** sets how far down the reflection reaches. **fade in** and **fade out** fade the letters where they enter and where they leave: the screen edges on a line, the ends of the arc on a circle (as a fraction of the path; they swap with a negative speed).
+- **Text:** plain text and the sine scroller.
+  - **Text** puts still text over the picture: titles, credits, greetings, a single word. Type it in the Inspector (Enter starts a new line) and pick a font: Orbitron, the pixel fonts **Press Start 2P** (8-bit arcade), **Silkscreen** and **Silkscreen Bold**, and **VT323** (terminal) are built in, or import your own in Assets.
+    - **Placement:** **position** (0..1 of the screen), **size** (font size as a part of the screen height), **rotation**, and **align**, which also decides which part of the text sits at the position (its left edge, middle or right edge).
+    - **Letters:** **letter spacing** and **line spacing**. **crisp pixels** keeps hard pixel edges when a pixel font is blown up big.
+    - **Look:** **colour** at the top of each line and **bottom colour** at the bottom (a gradient when they differ), **opacity**, **outline** with its colour, and **shadow** (an x, y offset in text heights) with its colour.
+    - **Animation:** **reveal** types the text on (keyframe it from 0 to 1: the next letter fades in as it goes, spaces count as pauses), or **type speed** types it by itself, so many letters a second after **type delay**. **blink** flashes it on and off.
+    - For an old-computer look, put a [Retro machine](#retro-machine) after it. Wire a picture into its input to put the text over it; with nothing wired it is on black.
+  - **Scroller:** the sine scroller. Its **mirror** adds a water-style reflection. **mirror offset** sets how far below the text the water line is (in text heights; raise it when a big wave dips the letters into their reflection, and raise **y** with it if the reflection goes off-screen), and **mirror fade** sets how far down the reflection reaches. **fade in** and **fade out** fade the letters where they enter and where they leave: the screen edges on a line, the ends of the arc on a circle (as a fraction of the path; they swap with a negative speed).
   - **Path → Circle** runs the text round a ring instead of across the screen. **centre** and **radius** place the ring (the middle of the letters sits on it), **arc** shows only part of it (180 = a half circle), and **arc position** says where that part is (90 = top, -90 = bottom; animate it to swing the arc round). **facing**: *Outward* letters stand on the ring and read clockwise; *Inward* letters hang inside it and read along the bottom. **squash** flattens the ring into an ellipse, like a ring seen at an angle.
   - Speed, loop, gap, size, wave (now along the ring, in and out), outline, shadow, rainbow and opacity all work on the ring. On a full ring the gap stretches a little so that a whole number of repeats fits round it with no seam; a text longer than the ring has a start and an end, which **fade in** / **fade out** soften. The mirror only applies to the line.
 - **Compositing:** merge layers, blend / mask, displace by map, **silhouette** and **chroma key**.
@@ -66,6 +73,37 @@ The **LUT** effect grades the picture with a colour lookup table, the kind colou
 2. Add the **LUT** effect. It picks the newest LUT in the project for **iChannel1**. To use another one, choose it for iChannel1 in the Inspector.
 
 **amount** mixes with the original, **exposure** adjusts the picture before the lookup, and **input gamma** suits LUTs made for linear or log footage. If a PNG LUT looks wrong, try **flip green**. **show LUT** shows the lookup image itself, to check it loaded. If iChannel1 isn't a LUT, the effect passes the picture through unchanged.
+
+## Retro machine
+Shows the picture the way an old computer would: at its resolution, in its colours, with its limits. Put it at the end of a scene's chain (before CRT, which adds the tube on top), or on a linked node so every scene of a demo shares it.
+
+| Machine | Screen | Colours |
+|---|---|---|
+| **Amiga OCS** | 320×256 | 32 picked per frame from 4096 |
+| **Amiga AGA** | 320×256 | 256 picked per frame |
+| **Atari ST / STE** | 320×200 | 16 picked per frame from 512 / 4096 |
+| **C64 hires** | 320×200 | the C64's 16, 2 per 8×8 cell |
+| **C64 multicolour** | 160×200, wide pixels | 3 per 4×8 cell plus one shared background |
+| **C64 (no cells)** | 320×200 | the C64's 16 anywhere (looser than the real thing) |
+| **ZX Spectrum** | 256×192 | 15, 2 per 8×8 cell, both bright or both normal: the famous colour clash |
+| **Amstrad CPC mode 0 / 1** | 160×200 / 320×200 | 16 / 4 picked per frame from the CPC's 27 |
+| **MSX 1** | 256×192 | 15, 2 per 8×1 line of a cell |
+| **BBC Micro mode 2** | 160×256 | 8 |
+| **PC CGA** | 320×200 | 4: cyan, magenta, white (or green, red, yellow) on black |
+| **PC EGA** | 320×200 | 16 |
+| **PC VGA mode 13h** | 320×200 | 256 picked per frame from 262144 |
+| **Game Boy** | 160×144 | 4 greens |
+| **Custom** | **size** below | **colours** at **bits per channel** below |
+
+Machines that pick their colours do it afresh for every frame (median cut), rounded to the machine's colour depth or snapped to its hardware colours. **colours** uses fewer than the machine allows. For C64 multicolour, **background** is the colour all cells share: *Most common colour*, or a fixed one.
+
+| Group | Settings |
+|---|---|
+| **Dither** | **pattern**: None, or an ordered (Bayer) 2×2, 4×4 or 8×8 pattern that mixes neighbouring colours to fake the missing ones. **amount** |
+| **Picture** | **brightness**, **contrast** and **saturation**, applied before the colours are reduced. Old palettes are small: a little more contrast and saturation usually helps |
+| **Screen** | **fit**: *Fill the frame* stretches the machine's pixels over the whole frame. *Machine screen shape* keeps its 4:3 screen (10:9 for the Game Boy), cropping the picture to fit, with black bars at the sides. *Machine screen with border* adds the border round the picture, as on a TV, in **border colour**. **amount** mixes with the original |
+
+Everything is worked out from the frame alone, so it scrubs and exports exactly. For the full effect, design for the machine: big shapes and strong colours survive, fine gradients turn into dither.
 
 ## Merge layers
 **Merge layers** plays up to four images on top of each other. For example: a Kaliset flight with a ring wormhole over it.

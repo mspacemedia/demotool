@@ -6,7 +6,7 @@ import { hash01 } from '../array';
 import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
 import { hullFaces, pieceGeometry, voronoiPieces } from './fracture';
-import { makeCurve, profileShape, sweepGeometry } from './spline';
+import { makeCurve, profileShape, ringLines, sweepGeometry } from './spline';
 import { CLOTH_HZ, ClothSim, type ClothSettings } from '../../physics/cloth';
 
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
@@ -60,7 +60,7 @@ export class TrailRuntime extends SurfaceRuntime {
     // drop points that didn't move (a still object leaves no trail)
     const kept: THREE.Vector3[] = [];
     for (const q of pts) if (!kept.length || kept[kept.length - 1].distanceToSquared(q) > 1e-10) kept.push(q);
-    const keys = ['radius', 'taper', 'shape', 'width', 'sides'].map((k) => p[k]?.[0]);
+    const keys = ['radius', 'taper', 'shape', 'width', 'sides', 'lines', 'ringEvery', 'samples'].map((k) => p[k]?.[0]);
     const key = JSON.stringify([kept.map((v) => [v.x, v.y, v.z]), keys]);
     if (key === this.key) return;
     this.key = key;
@@ -74,7 +74,10 @@ export class TrailRuntime extends SurfaceRuntime {
       ? profileShape(1, { radius: 0, width: f1(p, 'width', 0.3), height: 0.002, points: 0, inner: 0, sides: 0 })
       : profileShape(0, { radius: f1(p, 'radius', 0.05), width: 0, height: 0, points: 0, inner: 0, sides: f1(p, 'sides', 8) });
     // head first, so the taper (size at the end) is the tail's size
-    this.object.geometry = sweepGeometry(makeCurve(kept, false, true), prof, { segments: kept.length * 2, start: 0, end: 1, twist: 0, taper: f1(p, 'taper', 0), caps: !ribbon, closedPath: false });
+    // one ring per sample: a line drawing of the trail shows the outline once per step of time
+    const g = sweepGeometry(makeCurve(kept, false, true), prof, { segments: Math.max(2, kept.length - 1), start: 0, end: 1, twist: 0, taper: f1(p, 'taper', 0), caps: !ribbon, closedPath: false });
+    g.userData.lines = ringLines(g, Math.round(f1(p, 'lines', 0)), f1(p, 'ringEvery', 1)) ?? undefined;
+    this.object.geometry = g;
   }
 }
 

@@ -137,7 +137,8 @@ export class StyleKit {
     const wantLines = this.style >= Style.Outlines;
     let lines = mesh.userData.outline as THREE.LineSegments | undefined;
     if (wantLines) {
-      const eg = edgesFor(mesh.geometry, this.angle);
+      // a geometry may bring its own line drawing (e.g. a sweep's rings)
+      const eg = (mesh.geometry.userData.lines as THREE.BufferGeometry | undefined) ?? edgesFor(mesh.geometry, this.angle);
       if (!lines) {
         lines = new THREE.LineSegments(eg, this.lineMat);
         lines.frustumCulled = false;

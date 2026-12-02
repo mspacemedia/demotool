@@ -1,6 +1,8 @@
 // Web MIDI input for MIDI signal nodes: the latest value of every CC, held note and pitch bend, per channel
 // (and "any channel"). Values only exist once a control has moved, so a node keeps its keyed value until then.
 
+import { MidiClock } from './midiClock';
+
 export type MidiKind = 0 | 1 | 2 | 3; // CC, note velocity, note gate, pitch bend (see MIDI_KINDS in signals.ts)
 
 export interface MidiTouch {
@@ -13,6 +15,8 @@ type Status = 'off' | 'pending' | 'on' | 'unsupported' | 'denied';
 
 class MidiInput {
   status: Status = 'off';
+  /** MIDI clock from any input (tempo and beat phase for the VJ beat clock) */
+  readonly clock = new MidiClock();
   devices: string[] = [];
   private cc = new Map<string, number>();
   private notes = new Map<string, number>();
@@ -32,7 +36,7 @@ class MidiInput {
         this.devices = [];
         access.inputs.forEach((input) => {
           this.devices.push(input.name ?? 'MIDI input');
-          input.onmidimessage = (e) => this.message(e.data);
+          input.onmidimessage = (e) => this.message(e.data, (performance.timeOrigin + e.timeStamp) / 1000);
         });
         this.notify();
       };
@@ -76,8 +80,17 @@ class MidiInput {
     this.notify();
   }
 
-  message(data: Uint8Array | null | undefined): void {
-    if (!data || data.length < 2) return;
+  /** One MIDI message; at = when it arrived (seconds, on the VJ beat clock's time line). */
+  message(data: Uint8Array | null | undefined, at = (performance.timeOrigin + performance.now()) / 1000): void {
+    if (!data || !data.length) return;
+    // system real-time / common: clock, start, continue, stop, song position
+    const st = data[0];
+    if (st === 0xf8) return this.clock.tick(at);
+    if (st === 0xfa) return this.clock.start();
+    if (st === 0xfb) return this.clock.resume();
+    if (st === 0xfc) return this.clock.stop();
+    if (st === 0xf2 && data.length >= 3) return this.clock.songPosition(data[1] | (data[2] << 7));
+    if (st >= 0xf0 || data.length < 2) return;
     const type = data[0] & 0xf0;
     const ch = (data[0] & 0x0f) + 1;
     if (type === 0xb0) {

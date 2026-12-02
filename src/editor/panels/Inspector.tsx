@@ -1,4 +1,5 @@
 import { createContext, Fragment, useContext, useState } from 'react';
+import { BUILTIN_FONTS, DEFAULT_FONT } from '../../engine/render/text';
 import { TrackerFilter } from './TrackerFilter';
 import type { AudioClip } from '../../engine/audioMix';
 import { MOD_SOURCES, modSignal, type Modulator, type ModSource } from '../../engine/modulation';
@@ -387,13 +388,17 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
         <div className="form">
           <label>Name</label>
           <input value={node.name ?? ''} placeholder={NODE_TYPES[node.type]?.label} onChange={(e) => renameNode(node.id, e.target.value)} />
-          {(node.type === 'text' || node.type === 'scroller') && (
+          {(node.type === 'text' || node.type === 'scroller' || node.type === 'text2d') && (
             <>
               <label>Text</label>
-              <textarea rows={2} value={String(node.data.text ?? '')} onChange={(e) => setNodeData(node.id, { text: e.target.value })} />
+              <textarea rows={node.type === 'text2d' ? 3 : 2} value={String(node.data.text ?? '')} onChange={(e) => setNodeData(node.id, { text: e.target.value })} />
               <label>Font</label>
               <select value={String(node.data.fontAssetId ?? '')} onChange={(e) => setNodeData(node.id, { fontAssetId: e.target.value || undefined })}>
-                <option value="">Orbitron (built-in)</option>
+                {BUILTIN_FONTS.map((b) => (
+                  <option key={b.key} value={b.key === DEFAULT_FONT ? '' : b.key}>
+                    {b.label}
+                  </option>
+                ))}
                 {fonts.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}

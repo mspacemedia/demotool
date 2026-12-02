@@ -8,6 +8,7 @@ export function makeNode(type: string, opts: { name?: string; data?: Record<stri
   const data: Record<string, unknown> = { ...opts.data };
   if (DEFORMABLE.has(type) && data.vertexCode === undefined) data.vertexCode = DEFAULT_DEFORM;
   if (type === 'text' && data.text === undefined) data.text = 'DEMO';
+  if (type === 'text2d' && data.text === undefined) data.text = 'HELLO';
   if (type === 'scroller' && data.text === undefined) data.text = 'HELLO SCENE!   THIS IS A SINE SCROLLER MADE WITH DEMOTOOL...   GREETINGS TO EVERYONE AT THE PARTY!   ';
   const node: GraphNode = { id: newId('node'), type, name: opts.name, params: {}, data, pos: opts.pos };
   node.params = syncParams(paramSpecs(node), {});

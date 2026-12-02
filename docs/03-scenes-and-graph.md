@@ -62,6 +62,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **Scene Output** | The finished picture of *another* scene, e.g. as a background or texture |
 | **Bloom** | Glow around bright areas |
 | **Merge layers** | Stacks up to four images with blend modes. See [compositing](07-effects-and-compositing.md#merge-layers). |
+| **Text** | Still text over its input: titles, credits, pixel fonts, typewriter. See [Text](07-effects-and-compositing.md#effect-chains) |
 | **Scroller** | Classic sine text scroller over its input |
 
 **3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth. See [3D scenes](05-3d.md).

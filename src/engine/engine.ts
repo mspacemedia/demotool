@@ -14,6 +14,7 @@ import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, ty
 import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
 import { PixelSort } from './render/pixelsort';
+import { RetroMachine } from './render/retro';
 import { FrameHistory, SimState } from './render/simulation';
 import { AUX_PORTS, Render3DPasses, type AuxPort } from './render/passes3d';
 import { deformOfMaterial } from './render/shaderProgram';
@@ -25,6 +26,7 @@ import { emitSignature, ParticleRuntime, type EmitHost } from './render/particle
 import { loadRapier, rapier } from './physics/rapier';
 import { PhysicsSim, usesPhysics, type PhysicsHost, type PhysicsObject } from './physics/sim';
 import { ScrollerRuntime } from './render/scroller';
+import { Text2DRuntime } from './render/text2d';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
 import { registerFont, setFontListener } from './render/text';
 import { beatAt } from './transport';
@@ -111,6 +113,18 @@ interface BloomRuntime {
   bloom: Bloom;
   pp: PingPong;
 }
+interface Text2DImageRuntime {
+  kind: 'text2d';
+  text: Text2DRuntime;
+  pp: PingPong;
+}
+
+interface RetroRuntime {
+  kind: 'retro';
+  retro: RetroMachine;
+  pp: PingPong;
+}
+
 interface PixelSortRuntime {
   kind: 'pixelsort';
   sort: PixelSort;
@@ -126,7 +140,7 @@ interface ImageNodeImageRuntime {
   image: ImageNodeRuntime;
   pp: PingPong;
 }
-type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
+type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | RetroRuntime | Text2DImageRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
 
 /**
  * The renderer shared by the editor, the standalone player and the video exporter.
@@ -233,7 +247,10 @@ export class Engine {
     this.stereoTex.needsUpdate = true;
     setFontListener(() => {
       for (const rt of this.objectRuntimes.values()) if (rt instanceof TextRuntime) rt.invalidate();
-      for (const rt of this.imageRuntimes.values()) if (rt.kind === 'scroller') rt.scroller.invalidate();
+      for (const rt of this.imageRuntimes.values()) {
+        if (rt.kind === 'scroller') rt.scroller.invalidate();
+        if (rt.kind === 'text2d') rt.text.invalidate();
+      }
     });
   }
 
@@ -394,6 +411,8 @@ export class Engine {
     }
     if (rt.kind === 'bloom') rt.bloom.dispose();
     if (rt.kind === 'pixelsort') rt.sort.dispose();
+    if (rt.kind === 'retro') rt.retro.dispose();
+    if (rt.kind === 'text2d') rt.text.dispose();
     if (rt.kind === 'scroller') rt.scroller.dispose();
     if (rt.kind === 'image') rt.image.dispose();
   }
@@ -546,7 +565,9 @@ export class Engine {
       else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx);
       else if (node.type === 'bloom') tex = this.renderBloom(scene, node, ctx);
       else if (node.type === 'pixelsort') tex = this.renderPixelSort(scene, node, ctx);
+      else if (node.type === 'retro') tex = this.renderRetro(scene, node, ctx);
       else if (node.type === 'scroller') tex = this.renderScroller(scene, node, ctx);
+      else if (node.type === 'text2d') tex = this.renderText2D(scene, node, ctx);
       else if (node.type === 'image') tex = this.renderImageNode(scene, node, ctx);
       else if (node.type === 'output') tex = this.inputImage(scene, node.id, 'image', ctx);
       else if (node.type === 'sceneRef') tex = node.data.sceneId === scene.id ? null : this.evalSceneOutput(String(node.data.sceneId ?? ''), ctx);
@@ -874,7 +895,8 @@ export class Engine {
       const fieldNodes = this.fieldNodes(scene, node.id);
       rt.fields = fieldNodes.map((n) => makeField(this.params(scene, n, ctx), ctx.local));
       if (rt instanceof ParticleRuntime) {
-        rt.fieldsAt = rt.fields.some((f) => f.forces) ? this.fieldsAtFn(scene, fieldNodes, ctx) : null;
+        const flocking = (params.flock?.[0] ?? 0) >= 0.5;
+        rt.fieldsAt = rt.fields.some((f) => f.forces) || flocking ? this.fieldsAtFn(scene, fieldNodes, ctx) : null;
         if (rt.fieldsAt) rt.setFlightSignature(this.fieldSignature(scene, node, fieldNodes, ctx));
       }
     }
@@ -1291,6 +1313,18 @@ export class Engine {
     if (project?.scenes.some((s) => s.graph.nodes.some(usesPhysics))) await loadRapier();
   }
 
+  private renderText2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'text2d') {
+      if (rt) this.disposeImageRuntime(rt);
+      const text = new Text2DRuntime(this.width, this.height);
+      rt = { kind: 'text2d', text, pp: text.pp };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const bg = this.inputImage(scene, node.id, 'image', ctx);
+    return rt.text.render(this.renderer, this.pass, bg, [this.width, this.height], this.params(scene, node, ctx), node.data, ctx.local);
+  }
+
   private renderScroller(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
     let rt = this.imageRuntimes.get(node.id);
     if (!rt || rt.kind !== 'scroller') {
@@ -1320,6 +1354,36 @@ export class Engine {
       radius: p.radius?.[0] ?? 0.6,
       tint: p.tint ?? [1, 1, 1],
     }, emission);
+    rt.pp.swap();
+    return rt.pp.read.texture;
+  }
+
+  private renderRetro(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'retro') {
+      if (rt) this.disposeImageRuntime(rt);
+      rt = { kind: 'retro', retro: new RetroMachine(), pp: new PingPong(this.width, this.height) };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const input = this.inputImage(scene, node.id, 'image', ctx);
+    if (!input) return null;
+    const p = this.params(scene, node, ctx);
+    const f = (k: string, d: number) => p[k]?.[0] ?? d;
+    const cs = p.customSize ?? [320, 200];
+    rt.retro.render(this.renderer, this.pass, input, [this.width, this.height], rt.pp.write, {
+      machine: f('machine', 0),
+      brightness: f('brightness', 0),
+      contrast: f('contrast', 1),
+      saturation: f('saturation', 1.2),
+      ditherSize: f('ditherSize', 2),
+      ditherAmount: f('ditherAmount', 0.6),
+      colours: f('colours', 0),
+      background: f('background', 0) - 1,
+      fit: f('fit', 1),
+      border: p.borderColor ?? [0, 0, 0],
+      amount: f('amount', 1),
+      custom: { width: cs[0], height: cs[1], colours: f('customColours', 16), bits: f('customBits', 4) },
+    });
     rt.pp.swap();
     return rt.pp.read.texture;
   }

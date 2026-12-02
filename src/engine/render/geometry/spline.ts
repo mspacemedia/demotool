@@ -203,7 +203,43 @@ export function sweepGeometry(curve: THREE.Curve<THREE.Vector3>, profile: Profil
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeBoundingSphere();
+  // for line drawings of the sweep (ringLines): the first rings × P vertices are the rings
+  g.userData.sweep = { P, rings: rows + 1 };
   return g;
+}
+
+export const SWEEP_LINES = ['Edges (by angle)', 'Rings', 'Rings + lengthwise', 'Lengthwise'];
+
+/**
+ * The lines an outline style draws for a sweep: its cross-section rings (every `every`-th), the lines running
+ * along it through each corner of the profile, or both. Null for mode 0 (the usual edges by angle).
+ */
+export function ringLines(g: THREE.BufferGeometry, mode: number, every: number): THREE.BufferGeometry | null {
+  const info = g.userData.sweep as { P: number; rings: number } | undefined;
+  if (!mode || !info) return null;
+  const { P, rings } = info;
+  const pos = g.getAttribute('position');
+  const out: number[] = [];
+  const v = (k: number) => [pos.getX(k), pos.getY(k), pos.getZ(k)];
+  const same = (a: number, b: number) => Math.abs(pos.getX(a) - pos.getX(b)) + Math.abs(pos.getY(a) - pos.getY(b)) + Math.abs(pos.getZ(a) - pos.getZ(b)) < 1e-7;
+  const seg = (a: number, b: number) => out.push(...v(a), ...v(b));
+  const step = Math.max(1, Math.round(every));
+  if (mode === 1 || mode === 2) {
+    for (let i = 0; i < rings; i++) {
+      // every step-th ring, and always the last one (the end of the tube)
+      if (i % step !== 0 && i !== rings - 1) continue;
+      for (let j = 0; j < P - 1; j++) if (!same(i * P + j, i * P + j + 1)) seg(i * P + j, i * P + j + 1);
+    }
+  }
+  if (mode === 2 || mode === 3) {
+    // one line per distinct profile point (corners are stored twice; a closed outline repeats its first point)
+    const firsts: number[] = [];
+    for (let j = 0; j < P; j++) if (!firsts.some((k) => same(k, j))) firsts.push(j);
+    for (const j of firsts) for (let i = 0; i < rings - 1; i++) seg(i * P + j, (i + 1) * P + j);
+  }
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return lg;
 }
 
 /** Built-in lathe outlines (radius, height). */

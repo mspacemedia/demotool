@@ -191,6 +191,8 @@ function AudioBar() {
   const offset = useVJ((s) => s.live.offsetMs);
   const auto = useVJ((s) => s.autoBpm);
   const conf = useVJ((s) => s.confidence);
+  const clockSync = useVJ((s) => s.clockSync);
+  const clockLive = useVJ((s) => s.clockLive);
   const outputOpen = useVJ((s) => s.outputOpen);
   const hasMusic = useEditor((s) => s.project.audioClips.length > 0);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -233,6 +235,13 @@ function AudioBar() {
         <label className={`auto ${auto ? 'on' : ''}`}>
           <input type="checkbox" checked={auto} onChange={(e) => st.setAutoBpm(e.target.checked)} /> auto
           {auto && kind !== 'none' && <span className={`lock ${conf > 0.45 ? 'good' : conf > 0.25 ? 'ok' : ''}`} title={`Beat confidence ${(conf * 100).toFixed(0)}%`} />}
+        </label>
+        <label
+          className={`auto ${clockSync ? 'on' : ''}`}
+          title="Follow MIDI clock from a DAW, drum machine or DJ mixer: its tempo and beat. Its Start (or song position) sets the first beat of the bar"
+        >
+          <input type="checkbox" checked={clockSync} onChange={(e) => st.setClockSync(e.target.checked)} /> MIDI clock
+          {clockSync && <span className={`lock ${clockLive ? 'good' : ''}`} title={clockLive ? 'Receiving MIDI clock' : 'No MIDI clock coming in'} />}
         </label>
         <button title="Tap on the beat (T)" onClick={st.tap}>
           Tap

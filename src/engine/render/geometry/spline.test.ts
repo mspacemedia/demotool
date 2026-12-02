@@ -78,3 +78,18 @@ describe('fracture', () => {
     expect(volume).toBeCloseTo(8, 3);
   });
 });
+
+describe('sweep line drawings', () => {
+  it('rings and lengthwise lines of a square tube', async () => {
+    const { ringLines } = await import('./spline');
+    const g = sweepGeometry(line, profileShape(1, prof), { segments: 8, start: 0, end: 1, twist: 0, taper: 1, caps: true, closedPath: false });
+    const segs = (mode: number, every = 1) => ringLines(g, mode, every)!.getAttribute('position').count / 2;
+    // 9 rings of 4 sides; 4 corner lines of 8 steps
+    expect(segs(1)).toBe(36);
+    expect(segs(3)).toBe(32);
+    expect(segs(2)).toBe(68);
+    // every 4th ring (0, 4, 8)
+    expect(segs(1, 4)).toBe(12);
+    expect(ringLines(g, 0, 1)).toBeNull();
+  });
+});

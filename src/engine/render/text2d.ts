@@ -1,0 +1,226 @@
+// Text: plain 2D text over the input (titles, credits, "ROLF"). The text is drawn once into a texture (canvas 2D),
+// one letter at a time with its number stored in green / blue for the typewriter reveal. A shader places, turns,
+// colours, outlines and shadows it every frame, so all of those animate cheaply.
+import * as THREE from 'three';
+import type { ParamValues } from '../project';
+import { fullscreenMaterial, type FullscreenPass, PingPong } from './passes';
+import { cssFontFamily, DEFAULT_FONT } from './text';
+
+const FONT_PX = 128;
+const MAX_TEX = 4096;
+
+const FRAG = `
+uniform sampler2D tBg;
+uniform bool useBg;
+uniform sampler2D tText;
+uniform vec2 uRes;
+uniform vec2 uTex;        // texture size (px)
+uniform float uRow;       // line height in texture px
+uniform float uPad;       // empty margin round the text in the texture (px)
+uniform float uLetters;   // number of letters
+uniform vec2 uPos;        // anchor on screen (px)
+uniform vec2 uAnchor;     // the same point in the texture (px from top left)
+uniform float uK;         // screen px per texture px
+uniform float uRot;
+uniform bool uCrisp;
+uniform vec3 uTop, uBottom, uOutlineColor, uShadowColor;
+uniform float uOutline;   // texture px
+uniform vec2 uShadow;     // texture px (x right, y down)
+uniform float uReveal;    // letters shown (fractional: the next one fades in)
+uniform float uOpacity;
+
+// alpha of the text at texture point t, with the typewriter applied
+float textAt(vec2 t) {
+  if (t.x < 0.0 || t.y < 0.0 || t.x >= uTex.x || t.y >= uTex.y) return 0.0;
+  vec4 c = uCrisp ? texelFetch(tText, ivec2(t), 0) : texture(tText, t / uTex);
+  float idx = floor(c.g * 255.0 + 0.5) * 256.0 + floor(c.b * 255.0 + 0.5);
+  return c.a * clamp(uReveal - idx, 0.0, 1.0);
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy - uPos;
+  float cs = cos(-uRot), sn = sin(-uRot);
+  p = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y) / uK;
+  vec2 t = uAnchor + vec2(p.x, -p.y);
+  if (uCrisp) t = floor(t) + 0.5;
+  vec4 bg = useBg ? texture(tBg, gl_FragCoord.xy / uRes) : vec4(0.0, 0.0, 0.0, 1.0);
+  vec3 col = bg.rgb;
+  float alpha = bg.a;
+  if (uShadow != vec2(0.0)) {
+    float s = textAt(t - uShadow);
+    if (uOutline > 0.0) for (int i = 0; i < 12; i++) {
+      float a = 6.2831853 * float(i) / 12.0;
+      s = max(s, textAt(t - uShadow + uOutline * vec2(cos(a), sin(a))));
+    }
+    s *= uOpacity;
+    col = mix(col, uShadowColor, s);
+    alpha = max(alpha, s);
+  }
+  float f = textAt(t);
+  if (uOutline > 0.0) {
+    float o = f;
+    for (int i = 0; i < 12; i++) {
+      float a = 6.2831853 * float(i) / 12.0;
+      o = max(o, textAt(t + uOutline * vec2(cos(a), sin(a))));
+      o = max(o, textAt(t + 0.5 * uOutline * vec2(cos(a), sin(a))));
+    }
+    o *= uOpacity;
+    col = mix(col, uOutlineColor, o);
+    alpha = max(alpha, o);
+  }
+  // colour from the top to the bottom of each line
+  float y = clamp(fract((t.y - uPad) / uRow) * 1.15 - 0.05, 0.0, 1.0);
+  f *= uOpacity;
+  col = mix(col, mix(uTop, uBottom, y), f);
+  outColor = vec4(col, max(alpha, f));
+}`;
+
+const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
+const v3 = (p: ParamValues, k: string, d: number[]) => (p[k] ?? d) as number[];
+
+export class Text2DRuntime {
+  pp: PingPong;
+  private texture: THREE.CanvasTexture | null = null;
+  private key = '';
+  private size = [1, 1];
+  private row = FONT_PX;
+  private letters = 0;
+  /** where the anchor lines of the block are in the texture (px): left / centre / right, and the middle */
+  private blockW = 1;
+  private blockH = 1;
+  private material = fullscreenMaterial(FRAG, {
+    tBg: { value: null }, useBg: { value: false }, tText: { value: null }, uRes: { value: new THREE.Vector2() }, uTex: { value: new THREE.Vector2(1, 1) },
+    uRow: { value: FONT_PX }, uPad: { value: 0 }, uLetters: { value: 0 }, uPos: { value: new THREE.Vector2() }, uAnchor: { value: new THREE.Vector2() }, uK: { value: 1 }, uRot: { value: 0 },
+    uCrisp: { value: false }, uTop: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() }, uOutlineColor: { value: new THREE.Color() },
+    uShadowColor: { value: new THREE.Color() }, uOutline: { value: 0 }, uShadow: { value: new THREE.Vector2() }, uReveal: { value: 1e9 }, uOpacity: { value: 1 },
+  });
+
+  constructor(w: number, h: number) {
+    this.pp = new PingPong(w, h);
+  }
+
+  /** A font finished loading: draw the text again. */
+  invalidate(): void {
+    this.key = '';
+  }
+
+  setSize(w: number, h: number): void {
+    this.pp.setSize(w, h);
+  }
+
+  private build(text: string, fontKey: string, tracking: number, lineHeight: number, align: number): void {
+    const family = cssFontFamily(fontKey) ?? cssFontFamily(DEFAULT_FONT);
+    const key = JSON.stringify([text, family ?? 'fallback', tracking, lineHeight, align]);
+    if (key === this.key) return;
+    this.key = key;
+    const lines = text.split('\n');
+    const measure = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')).getContext('2d') as CanvasRenderingContext2D;
+    const fontAt = (px: number) => `${px}px ${family ? `"${family}"` : 'sans-serif'}`;
+    // letter by letter (each letter carries its number), so tracking is added by hand
+    const layout = (px: number) => {
+      measure.font = fontAt(px);
+      return lines.map((l) => {
+        const chars = [...l];
+        const xs: number[] = [];
+        let x = 0;
+        chars.forEach((c, i) => {
+          xs.push(x);
+          x += measure.measureText(c).width + (i < chars.length - 1 ? tracking * px : 0);
+        });
+        return { chars, xs, width: Math.max(0, x) };
+      });
+    };
+    let px = FONT_PX;
+    let lay = layout(px);
+    const pad = () => Math.ceil(px * 0.3);
+    const widest = () => Math.max(1, ...lay.map((l) => l.width));
+    if (widest() + pad() * 2 > MAX_TEX) {
+      px = Math.max(8, Math.floor((px * (MAX_TEX - 2 * pad())) / widest()));
+      lay = layout(px);
+    }
+    const row = Math.ceil(px * Math.max(0.5, lineHeight));
+    const P = pad();
+    const W = Math.min(MAX_TEX, Math.ceil(widest()) + P * 2);
+    const H = Math.min(MAX_TEX, row * lines.length + P * 2);
+    const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const ctx = cv.getContext('2d') as CanvasRenderingContext2D;
+    ctx.font = fontAt(px);
+    ctx.textBaseline = 'middle';
+    let n = 0;
+    lay.forEach((l, li) => {
+      const x0 = P + (align === 0 ? 0 : align === 2 ? widest() - l.width : (widest() - l.width) / 2);
+      const y = P + li * row + row / 2;
+      l.chars.forEach((c, i) => {
+        if (c.trim()) {
+          ctx.fillStyle = `rgb(255, ${(n >> 8) & 255}, ${n & 255})`;
+          ctx.fillText(c, x0 + l.xs[i], y);
+        }
+        n++;
+      });
+    });
+    this.letters = n;
+    this.texture?.dispose();
+    this.texture = new THREE.CanvasTexture(cv as HTMLCanvasElement);
+    this.texture.flipY = false;
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.texture.generateMipmaps = false;
+    this.texture.needsUpdate = true;
+    this.size = [W, H];
+    this.row = row;
+    this.blockW = widest();
+    this.blockH = row * lines.length;
+    // the font size this was drawn at (text height maps to it)
+    this.fontPx = px;
+  }
+  private fontPx = FONT_PX;
+
+  render(renderer: THREE.WebGLRenderer, pass: FullscreenPass, bg: THREE.Texture | null, size: [number, number], p: ParamValues, data: Record<string, unknown>, local: number): THREE.Texture {
+    const text = typeof data.text === 'string' ? data.text : 'TEXT';
+    const align = Math.round(f1(p, 'align', 1));
+    this.build(text, typeof data.fontAssetId === 'string' ? data.fontAssetId : DEFAULT_FONT, f1(p, 'tracking', 0), f1(p, 'lineHeight', 1.2), align);
+    const [w, h] = size;
+    const u = this.material.uniforms;
+    const pos = p.position ?? [0.5, 0.5];
+    const k = (Math.max(0.001, f1(p, 'size', 0.12)) * h) / this.fontPx;
+    const P = Math.ceil(this.fontPx * 0.3);
+    u.tBg.value = bg;
+    u.useBg.value = !!bg;
+    u.tText.value = this.texture;
+    (u.uRes.value as THREE.Vector2).set(w, h);
+    (u.uTex.value as THREE.Vector2).set(this.size[0], this.size[1]);
+    u.uRow.value = this.row;
+    u.uPad.value = P;
+    u.uLetters.value = this.letters;
+    (u.uPos.value as THREE.Vector2).set(pos[0] * w, pos[1] * h);
+    // the anchor: left edge / centre / right edge of the block, at its vertical middle
+    (u.uAnchor.value as THREE.Vector2).set(P + (align === 0 ? 0 : align === 2 ? this.blockW : this.blockW / 2), P + this.blockH / 2);
+    u.uK.value = k;
+    u.uRot.value = (f1(p, 'rotation', 0) * Math.PI) / 180;
+    u.uCrisp.value = f1(p, 'crisp', 0) >= 0.5;
+    (u.uTop.value as THREE.Color).fromArray(v3(p, 'color', [1, 1, 1]));
+    (u.uBottom.value as THREE.Color).fromArray(v3(p, 'colorBottom', v3(p, 'color', [1, 1, 1])));
+    (u.uOutlineColor.value as THREE.Color).fromArray(v3(p, 'outlineColor', [0, 0, 0]));
+    (u.uShadowColor.value as THREE.Color).fromArray(v3(p, 'shadowColor', [0, 0, 0]));
+    // outline and shadow are given in text heights
+    u.uOutline.value = f1(p, 'outline', 0) * this.fontPx;
+    const sh = p.shadow ?? [0, 0];
+    (u.uShadow.value as THREE.Vector2).set(sh[0] * this.fontPx, -sh[1] * this.fontPx);
+    // typewriter: reveal 0..1 of the letters, or letters per second from the delay
+    const rate = f1(p, 'typeRate', 0);
+    const shown = rate > 0 ? Math.max(0, local - f1(p, 'typeDelay', 0)) * rate : f1(p, 'reveal', 1) * this.letters;
+    u.uReveal.value = shown;
+    const blink = f1(p, 'blink', 0);
+    const on = blink <= 0 || (local * blink) % 1 < 0.5;
+    u.uOpacity.value = on ? Math.max(0, Math.min(1, f1(p, 'opacity', 1))) : 0;
+    pass.render(renderer, this.material, this.pp.write);
+    this.pp.swap();
+    return this.pp.read.texture;
+  }
+
+  dispose(): void {
+    this.texture?.dispose();
+    this.material.dispose();
+    this.pp.dispose();
+  }
+}

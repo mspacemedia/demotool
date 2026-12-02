@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { ParamValues } from '../../project';
 import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
-import { fbm2, latheProfile, makeCurve, profileShape, smoothOutline, sweepGeometry, terrainGeometry } from './spline';
+import { fbm2, latheProfile, makeCurve, profileShape, smoothOutline, sweepGeometry, terrainGeometry, ringLines } from './spline';
 
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
 const v3 = (p: ParamValues, k: string, d: number[]) => (p[k] ?? d) as number[];
@@ -132,14 +132,14 @@ export class SweepRuntime extends GeneratedRuntime {
   protected shape(p: ParamValues): { key: string; build: () => THREE.BufferGeometry } {
     const path = this.splines.path ?? null;
     const prof = this.splines.profile ?? null;
-    const keys = ['profile', 'radius', 'width', 'height', 'starPoints', 'innerRadius', 'sides', 'segments', 'start', 'end', 'profileTwist', 'taper', 'caps'].map((k) => p[k]?.[0]);
+    const keys = ['profile', 'radius', 'width', 'height', 'starPoints', 'innerRadius', 'sides', 'segments', 'start', 'end', 'profileTwist', 'taper', 'caps', 'lines', 'ringEvery'].map((k) => p[k]?.[0]);
     const key = JSON.stringify([keys, path?.key ?? null, Math.round(f1(p, 'profile')) === 3 ? (prof?.key ?? null) : null]);
     return {
       key,
       build: () => {
         // no path wired: a straight bar along x, so something shows
         const curve = path?.curve ?? new THREE.LineCurve3(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0));
-        return sweepGeometry(curve, profileOf(p, prof), {
+        const g = sweepGeometry(curve, profileOf(p, prof), {
           segments: f1(p, 'segments', 128),
           start: f1(p, 'start', 0),
           end: f1(p, 'end', 1),
@@ -148,6 +148,8 @@ export class SweepRuntime extends GeneratedRuntime {
           caps: f1(p, 'caps', 1) >= 0.5,
           closedPath: !!path?.closed,
         });
+        g.userData.lines = ringLines(g, Math.round(f1(p, 'lines', 0)), f1(p, 'ringEvery', 1)) ?? undefined;
+        return g;
       },
     };
   }

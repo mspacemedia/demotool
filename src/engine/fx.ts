@@ -30,6 +30,8 @@ export const FX: FxDef[] = [
   { key: 'scroller', label: 'Sine scroller (text)', nodeType: 'scroller' },
   { key: 'bloom', label: 'Bloom', nodeType: 'bloom' },
   { key: 'pixelsort', label: 'Pixel sort', nodeType: 'pixelsort' },
+  { key: 'retro', label: 'Retro machine (Amiga, ST, C64, Spectrum, CPC, MSX, PC, Game Boy)', nodeType: 'retro' },
+  { key: 'text2d', label: 'Text (titles, pixel fonts, typewriter)', nodeType: 'text2d' },
   {
     key: 'rgbsplit',
     label: 'RGB split',

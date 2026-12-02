@@ -15,6 +15,7 @@ import { paramPath, type GraphNode, type ParamValues, type Project } from '../pr
 import { hash01 } from './array';
 import type { FrameCtx, ObjectRuntime } from './objects';
 import { fieldEffect, fieldForce, newEffect, type Field } from '../fields';
+import { Flock, type FlockSettings } from './flock';
 
 export const SPAWN_HZ = 60;
 const DT = 1 / SPAWN_HZ;
@@ -251,6 +252,9 @@ export class ParticleRuntime implements ObjectRuntime {
   private flights = new Map<number, Float64Array>();
   private flightSig = '';
   private stepFields = new Map<number, Field[]>();
+  /** Flock mode: the boids, stepped together */
+  private flock = new Flock();
+  private host: EmitHost | null = null;
 
   /** Anything that changes the stepped flight (field / motion params): when it changes, flights are recomputed. */
   setFlightSignature(sig: string): void {
@@ -258,6 +262,32 @@ export class ParticleRuntime implements ObjectRuntime {
     this.flightSig = sig;
     this.flights.clear();
     this.stepFields.clear();
+    this.flock.setSignature(sig);
+  }
+
+  /** The flock's settings at scene time t. */
+  private flockSettings(t: number, now: ParamValues): FlockSettings {
+    const p = this.host ? this.host.paramsAt(t) : now;
+    const fields = this.fieldsAtStep(Math.floor(t * SPAWN_HZ + 1e-6)).filter((f) => f.forces);
+    const seed = Math.round(f1(p, 'seed', 1));
+    const life = f1(p, 'life', 2), lifeRnd = f1(p, 'lifeRandom', 0.3);
+    const top = f1(p, 'flockSpeed', 3);
+    return {
+      separation: f1(p, 'separation', 1),
+      alignment: f1(p, 'alignment', 1),
+      cohesion: f1(p, 'cohesion', 0.5),
+      radius: f1(p, 'flockRadius', 0.8),
+      minSpeed: top * 0.3,
+      maxSpeed: top,
+      home: f1(p, 'home', 1),
+      homePos: v3(p, 'position', [0, 0.5, 0]),
+      range: f1(p, 'range', 4),
+      drag: Math.max(0, f1(p, 'drag', 0.3)) * 0.2,
+      floorOn: f1(p, 'floor') >= 0.5,
+      floorY: f1(p, 'floorHeight'),
+      lifeOf: (id) => life * (1 + (hash01(id, 50, seed) - 0.5) * 2 * lifeRnd),
+      force: fields.length ? (x, y, z, out) => void fieldForce(fields, x, y, z, out) : null,
+    };
   }
 
   private fieldsAtStep(k: number): Field[] {
@@ -323,6 +353,7 @@ export class ParticleRuntime implements ObjectRuntime {
 
   /** Bring the births up to scene time `local` (call before update). */
   simulate(local: number, host: EmitHost, signature: string, p: ParamValues): void {
+    this.host = host;
     if (signature !== this.emission.signature) {
       this.emission.signature = signature;
       this.emission.reset();
@@ -386,7 +417,11 @@ export class ParticleRuntime implements ObjectRuntime {
     const cRnd = f1(p, 'colorRandom', 0.2);
     const Y = new THREE.Vector3(0, 1, 0);
 
-    const stepped = this.fields.some((f) => f.forces);
+    const flocking = f1(p, 'flock') >= 0.5;
+    const K = Math.max(0, Math.floor(t * SPAWN_HZ + 1e-6));
+    if (flocking) this.flock.advance(K, e, (time) => this.flockSettings(time, p));
+    else if (this.flock.n || this.flock.step) this.flock.reset();
+    const stepped = !flocking && this.fields.some((f) => f.forces);
     if (!stepped && this.flights.size) this.flights.clear();
     const seen = stepped ? new Set<number>() : null;
     const withFields = this.fields.length > 0;
@@ -405,7 +440,23 @@ export class ParticleRuntime implements ObjectRuntime {
       const u = age / Math.max(1e-3, L);
       // ballistic flight with linear drag: v' = g - k v
       let px: number, py: number, pz: number;
-      if (stepped) {
+      if (flocking) {
+        const fi = this.flock.indexOf(id);
+        if (fi >= 0) {
+          const rem = t - K / SPAWN_HZ;
+          const fp = this.flock.pos, fv = this.flock.vel;
+          px = fp[fi * 3] + fv[fi * 3] * rem;
+          py = fp[fi * 3 + 1] + fv[fi * 3 + 1] * rem;
+          pz = fp[fi * 3 + 2] + fv[fi * 3 + 2] * rem;
+          this.vel.set(fv[fi * 3], fv[fi * 3 + 1], fv[fi * 3 + 2]);
+        } else if (t0 >= K / SPAWN_HZ - 1e-9) {
+          // born since the last step: straight out of the emitter
+          px = d[o + 1] + d[o + 4] * age;
+          py = d[o + 2] + d[o + 5] * age;
+          pz = d[o + 3] + d[o + 6] * age;
+          this.vel.set(d[o + 4], d[o + 5], d[o + 6]);
+        } else continue;
+      } else if (stepped) {
         seen!.add(id);
         this.fly(id, o, t, g, drag, floorOn, floorY, this.v, this.vel);
         px = this.v.x;

@@ -37,13 +37,13 @@ const FX_GROUP: Record<string, string> = {
   grade: 'Colour', lut: 'Colour', duotone: 'Colour', levels: 'Colour', curves: 'Colour', invert: 'Colour', huesat: 'Colour', colourbalance: 'Colour',
   channelmixer: 'Colour', gradientmap: 'Colour', posterise: 'Colour', threshold: 'Colour', brightcontrast: 'Colour',
   kuwahara: 'Stylise', riso: 'Stylise',
-  crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
+  retro: 'Retro', crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
   blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
   glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion', heathaze: 'Glitch & motion', pixelsort: 'Glitch & motion',
   slitscan: 'Time', timedisplace: 'Time', echo: 'Time', opticalflow: 'Time', datamosh: 'Time',
   kaleido: 'Geometry', mirror: 'Geometry',
   edges: 'Edges', morphology: 'Edges',
-  scroller: 'Text',
+  scroller: 'Text', text2d: 'Text',
   merge: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
   dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
@@ -52,6 +52,7 @@ export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backd
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
+  text2d: 'Plain text over the picture: titles, credits, greetings. Pixel fonts built in, typewriter, outline, shadow',
   bloom: 'Glow around bright parts (multi-pass)',
   dof: 'Focus on a distance; nearer and farther blur into bokeh (needs a Render 3D)',
   ssao: 'Soft contact shadows in corners and creases (needs a Render 3D)',
@@ -62,6 +63,7 @@ const FX_DESC: Record<string, string> = {
   sharpen: 'Crisper detail, or local contrast (clarity), without halos',
   kuwahara: 'Flat areas become brush strokes; edges stay sharp',
   pixelsort: 'Sorts runs of pixels by brightness or hue, the classic glitch-art streaks',
+  retro: 'The picture as an Amiga, Atari ST, C64, Spectrum, CPC, MSX, PC or Game Boy would show it: resolution, palette, colour cells, dither',
   lut: 'Colour grade from a .cube or PNG lookup table (import it in Assets)',
   chromakey: 'Remove a green or blue screen, with spill removal',
 };
@@ -69,8 +71,10 @@ const FX_ICON: Record<string, [string, string]> = {
   dof: ['◎', '#7fd0ff'], ssao: ['◐', '#9aa7b8'], depthfog: ['≋', '#a9c3d6'], velocityblur: ['➠', '#ffb36a'], objectmatte: ['◧', '#8be0a8'], bloomEmission: ['✺', '#ffd36a'],
   bloom: ['✺', '#ffd27a'],
   scroller: ['〜', '#7ad7ff'],
+  text2d: ['Aa', '#ffffff'],
   lut: ['▦', '#ff9f6a'],
   pixelsort: ['▤', '#ff6ad5'],
+  retro: ['▦', '#8bac0f'],
   slitscan: ['⧗', '#7affc8'],
   timedisplace: ['⧗', '#7affc8'],
   echo: ['≋', '#7affc8'],

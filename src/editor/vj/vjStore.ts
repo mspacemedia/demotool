@@ -8,6 +8,8 @@ import { beginGesture, endGesture, useEditor } from '../store/store';
 import { applyOverrides, beatNow, initialLiveState, nextBoundary, nowSec, programFrame, previewFrame, SILENT, VJ_CHANNEL, type LiveAudioFrame, type LiveState, type VJMessage } from './live';
 import { LiveAudio, type Listen, type SourceKind } from './liveAudio';
 import { DEFAULT_HITS } from '../../engine/hits';
+import { midi } from '../live/midi';
+import { clockAnchor } from '../live/midiClock';
 
 /** Tempo ranges the detector may pick from (stops it locking onto double or half time). */
 export const TEMPO_RANGES: Record<string, { label: string; min: number; max: number }> = {
@@ -28,6 +30,10 @@ interface VJStore {
   transitionBeats: number;
   /** follow the detected tempo (off after tapping, until switched back on) */
   autoBpm: boolean;
+  /** follow MIDI clock (tempo and beat; with Start / song position, bars too) */
+  clockSync: boolean;
+  /** a MIDI clock is coming in right now */
+  clockLive: boolean;
   confidence: number;
   pendingTakeAt: number | null;
   audioKind: SourceKind;
@@ -56,6 +62,7 @@ interface VJStore {
   setQuantize(q: Quantize): void;
   setTransition(t: TransitionType, beats?: number): void;
   setAutoBpm(on: boolean): void;
+  setClockSync(on: boolean): void;
   setListen(l: Listen): void;
   setThreshold(v: number): void;
   setTempoRange(key: string): void;
@@ -93,6 +100,8 @@ export const useVJ: UseBoundStore<StoreApi<VJStore>> = create<VJStore>()((set, g
   transition: 'crossfade',
   transitionBeats: 4,
   autoBpm: true,
+  clockSync: false,
+  clockLive: false,
   confidence: 0,
   pendingTakeAt: null,
   audioKind: 'none',
@@ -197,6 +206,10 @@ export const useVJ: UseBoundStore<StoreApi<VJStore>> = create<VJStore>()((set, g
   setQuantize: (quantize) => set({ quantize }),
   setTransition: (transition, beats) => set((s) => ({ transition, transitionBeats: beats ?? s.transitionBeats })),
   setAutoBpm: (autoBpm) => set({ autoBpm }),
+  setClockSync: (clockSync) => {
+    if (clockSync) void midi.enable();
+    set({ clockSync, ...(clockSync ? { autoBpm: false } : {}) });
+  },
   setListen: (listen) => {
     liveAudio.listen = listen;
     liveAudio.tracker.reset();
@@ -339,8 +352,19 @@ function tick() {
   const l = useVJ.getState().live;
   if (l.transition && now >= l.transition.startAt + l.transition.duration) patchLive(() => ({ from: null, transition: null }));
 
+  // follow MIDI clock: it wins over the detected tempo while it is coming in
+  const clockLive = st.clockSync && midi.clock.live(now);
+  if (clockLive !== st.clockLive) useVJ.setState({ clockLive });
+  if (clockLive) {
+    const lock = midi.clock.lock();
+    if (lock) {
+      const cur = useVJ.getState().live;
+      useVJ.setState({ live: { ...cur, bpm: lock.bpm, anchor: clockAnchor(lock, midi.clock.positioned, cur.anchor) } });
+    }
+  }
+
   // follow the detected tempo: small drifts are eased in, a new tempo must show up twice in a row
-  if (now - lastEstimateAt > 0.5 && liveAudio.kind !== 'none') {
+  if (!clockLive && now - lastEstimateAt > 0.5 && liveAudio.kind !== 'none') {
     lastEstimateAt = now;
     const est = liveAudio.tracker.estimate();
     useVJ.setState({ confidence: est?.confidence ?? 0 });

@@ -66,6 +66,7 @@ Tweaks last until you leave VJ mode or reload the page. Use Save to scene to kee
 Everything beat-driven (`uBeat`, pulses, quantized takes) follows the live tempo.
 - **Auto:** tracks the tempo from the input's kicks. The dot shows confidence: green is locked.
 - **Tap** (T): tap along. This switches Auto off.
+- **MIDI clock:** follow the clock of a DAW, drum machine or DJ mixer (24 ticks a beat, over any MIDI input the browser can see). Tempo and beat lock to it exactly; when the sender presses Start (or sends a song position), its first beat is also the first beat of the bar. The dot turns green while the clock is coming in. Ticking on, it wins over Auto; when it stops, the tempo stays where it was. Ableton Live, Bitwig, Traktor, Elektron boxes and most drum machines can send it. Needs Chrome or Edge.
 - **Resync** (R): press on a downbeat to re-align bar 1.
 - **÷2 / ×2:** fix double or half time. Auto keeps following at the new tempo.
 - **Range:** limits the tempos Auto may choose, e.g. house/techno 110–140, DnB 155–185. This stops it jumping to half or double time.
