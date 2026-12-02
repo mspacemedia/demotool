@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { USDLoader } from 'three/addons/loaders/USDLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { isLutFile, lutTexture, parseCube } from './lut';
 import type { ModelSource } from './render/objects';
 
 let gltf: GLTFLoader | null = null;
@@ -60,8 +61,10 @@ export function isHdrImage(name: string): boolean {
 /**
  * Decode an image asset, flipped so uv (0,0) is bottom-left as in GL / Shadertoy.
  * PNG / JPG / WebP / GIF / AVIF go through the browser; Radiance .hdr and OpenEXR through three's loaders.
+ * A .cube colour LUT becomes a float strip texture for the LUT effect (see lut.ts).
  */
 export async function decodeImage(name: string, blob: Blob): Promise<DecodedImage> {
+  if (isLutFile(name)) return lutTexture(parseCube(await blob.text()));
   if (!isHdrImage(name)) return createImageBitmap(blob, { imageOrientation: 'flipY' });
   const loader = /\.exr$/i.test(name)
     ? new (await import('three/addons/loaders/EXRLoader.js')).EXRLoader()

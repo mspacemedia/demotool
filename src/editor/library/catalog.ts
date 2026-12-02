@@ -33,26 +33,33 @@ export interface LibItem {
 
 /** Effect groups (same as the manual's list). */
 const FX_GROUP: Record<string, string> = {
-  bloom: 'Look', grade: 'Look', vignette: 'Look', grain: 'Look', duotone: 'Look', outerglow: 'Look',
+  bloom: 'Look', grade: 'Look', vignette: 'Look', grain: 'Look', duotone: 'Look', outerglow: 'Look', film: 'Look', anamorphic: 'Look', lut: 'Look',
+  kuwahara: 'Stylise', riso: 'Stylise',
   crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
   blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
-  glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion',
+  glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion', heathaze: 'Glitch & motion', pixelsort: 'Glitch & motion',
   kaleido: 'Geometry', mirror: 'Geometry',
-  edges: 'Edges',
+  edges: 'Edges', morphology: 'Edges',
   scroller: 'Text',
-  merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing',
+  merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Retro', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
   bloom: 'Glow around bright parts (multi-pass)',
   sharpen: 'Crisper detail, or local contrast (clarity), without halos',
+  kuwahara: 'Flat areas become brush strokes; edges stay sharp',
+  pixelsort: 'Sorts runs of pixels by brightness or hue, the classic glitch-art streaks',
+  lut: 'Colour grade from a .cube or PNG lookup table (import it in Assets)',
+  chromakey: 'Remove a green or blue screen, with spill removal',
 };
 const FX_ICON: Record<string, [string, string]> = {
   bloom: ['✺', '#ffd27a'],
   scroller: ['〜', '#7ad7ff'],
+  lut: ['▦', '#ff9f6a'],
+  pixelsort: ['▤', '#ff6ad5'],
 };
 
 /** First descriptive comment line of a shader, without boilerplate. */
@@ -94,7 +101,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
       group: FX_GROUP[f.key] ?? 'Other',
       label,
       description: FX_DESC[f.key] ?? (paren || (f.code ? describeCode(f.code) : '')),
-      preview: f.code ? { kind: 'fx', code: f.code } : { kind: 'icon', glyph: icon[0], color: icon[1] },
+      preview: f.code && !FX_ICON[f.key] ? { kind: 'fx', code: f.code } : { kind: 'icon', glyph: icon[0], color: icon[1] },
     });
   }
   // node types

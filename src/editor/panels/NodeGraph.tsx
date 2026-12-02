@@ -23,7 +23,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FX } from '../../engine/fx';
+import { FX, fxNodeData } from '../../engine/fx';
 import { presetByKey } from '../../engine/shaderLibrary';
 import { openLibrary } from '../library/Library';
 import { NODE_TYPES, type PortType } from '../../engine/graph/graph';
@@ -287,7 +287,7 @@ function GraphInner() {
     else if (kind === 'fx') {
       const def = FX.find((f) => f.key === arg)!;
       if (def.nodeType) st.addNode(scene.id, def.nodeType, { pos, name: def.label });
-      else st.addNode(scene.id, 'shader', { pos, name: def.label, data: { code: def.code, fx: def.key } });
+      else st.addNode(scene.id, 'shader', { pos, name: def.label, data: fxNodeData(def, project.assets) });
     } else if (kind === 'scene') {
       st.addNode(scene.id, 'sceneRef', { pos, data: { sceneId: arg } });
     } else if (kind === 'image') {

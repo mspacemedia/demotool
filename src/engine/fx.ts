@@ -1,5 +1,8 @@
 import { MORE_FX } from './fx2';
 import { GEN_FX } from './fx3';
+import { POST_FX } from './fx4';
+import { isLutFile } from './lut';
+import type { AssetRef } from './project';
 // Post-processing effect library. Each effect is an ordinary shader node (editable GLSL with [expose] params)
 // whose input arrives on iChannel0. Bloom is the exception: it is multi-pass, so it is a built-in node type.
 
@@ -19,6 +22,7 @@ const head = `// Effect: input image on iChannel0. Edit freely; [expose] uniform
 export const FX: FxDef[] = [
   { key: 'scroller', label: 'Sine scroller (text)', nodeType: 'scroller' },
   { key: 'bloom', label: 'Bloom', nodeType: 'bloom' },
+  { key: 'pixelsort', label: 'Pixel sort', nodeType: 'pixelsort' },
   {
     key: 'rgbsplit',
     label: 'RGB split',
@@ -256,7 +260,19 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
 ];
 
-FX.push(...MORE_FX, ...GEN_FX);
+FX.push(...MORE_FX, ...GEN_FX, ...POST_FX);
+
+/** Node data for a new effect node: its code, plus channel bindings some effects want (the LUT effect picks the
+ *  project's newest LUT asset for iChannel1). */
+export function fxNodeData(def: FxDef, assets: AssetRef[] = []): Record<string, unknown> {
+  const data: Record<string, unknown> = { code: def.code, fx: def.key };
+  if (def.key === 'lut') {
+    const lut = [...assets].reverse().find((a) => a.kind === 'image' && (isLutFile(a.name) || /lut/i.test(a.name)));
+    if (lut) data.channels = [{ kind: 'none' }, { kind: 'image', assetId: lut.id, filter: 'linear', wrap: 'clamp' }];
+  }
+  return data;
+}
+
 
 export function fxByKey(key: string): FxDef | undefined {
   return FX.find((f) => f.key === key);

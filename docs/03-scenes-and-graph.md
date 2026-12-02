@@ -54,7 +54,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | Node | What it does |
 |---|---|
 | **Shader** | A GLSL fragment shader; any of the presets, or your own code. Inputs `iChannel0–3` take other images. Effects are shader nodes too. |
-| **Image** | A picture from Assets (PNG, JPG, WebP, GIF, AVIF, or HDR / EXR). See [Image node](#image-node). |
+| **Image** | A picture from Assets (PNG, JPG, WebP, GIF, AVIF, or HDR / EXR). `.cube` colour LUTs import as images too, for the LUT effect. See [Image node](#image-node). |
 | **Render 3D** | Renders the 3D objects wired into it through a camera, with lights, fog and tone mapping. Its alpha marks where objects are, which is useful as a mask. |
 | **Scene Output** | The finished picture of *another* scene, e.g. as a background or texture |
 | **Bloom** | Glow around bright areas |

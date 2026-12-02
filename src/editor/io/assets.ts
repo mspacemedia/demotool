@@ -10,6 +10,7 @@ const EXT_KIND: Record<string, AssetKind> = {
   mp3: 'audio', ogg: 'audio', wav: 'audio', flac: 'audio', m4a: 'audio', aac: 'audio', opus: 'audio',
   glb: 'model', gltf: 'model', usdz: 'model', usd: 'model', usda: 'model', usdc: 'model', fbx: 'model', obj: 'model',
   ttf: 'font', otf: 'font', woff: 'font',
+  cube: 'image',
   png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', avif: 'image', bmp: 'image', hdr: 'image', exr: 'image',
 };
 

@@ -1,7 +1,7 @@
 // Pure graph-editing operations on a scene (they mutate the scene they're given, so they work on immer drafts).
 import { DEFAULT_DEFORM } from '../deformCode';
-import { fxByKey } from '../fx';
-import { newId, type GraphNode, type Scene } from '../project';
+import { fxByKey, fxNodeData } from '../fx';
+import { newId, type AssetRef, type GraphNode, type Scene } from '../project';
 import { DEFORMABLE, inputEdges, isEffect, nodeById, NODE_TYPES, paramSpecs, primaryInput, syncParams } from './graph';
 
 export function makeNode(type: string, opts: { name?: string; data?: Record<string, unknown>; pos?: [number, number] } = {}): GraphNode {
@@ -74,13 +74,13 @@ function wireChain(scene: Scene, source: GraphNode | undefined, chain: GraphNode
 }
 
 /** Add an effect at the end of the chain (just before Output). */
-export function insertEffect(scene: Scene, fxKey: string): GraphNode {
+export function insertEffect(scene: Scene, fxKey: string, assets: AssetRef[] = []): GraphNode {
   const def = fxByKey(fxKey);
   if (!def) throw new Error(`Unknown effect ${fxKey}`);
   const { source, chain } = effectChain(scene);
   const node = def.nodeType
     ? makeNode(def.nodeType, { name: def.label })
-    : makeNode('shader', { name: def.label, data: { code: def.code, fx: def.key } });
+    : makeNode('shader', { name: def.label, data: fxNodeData(def, assets) });
   scene.graph.nodes.push(node);
   wireChain(scene, source, [...chain, node]);
   return node;

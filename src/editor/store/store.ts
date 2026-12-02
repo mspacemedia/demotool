@@ -302,7 +302,7 @@ export const useEditor = create<EditorState>()(
       addEffect: (sceneId, fxKey) =>
         edit('', (p, s) => {
           const sc = p.scenes.find((x) => x.id === sceneId);
-          if (sc) s.selectedNodeId = ops.insertEffect(sc as Scene, fxKey).id;
+          if (sc) s.selectedNodeId = ops.insertEffect(sc as Scene, fxKey, p.assets).id;
         }),
       moveEffect: (sceneId, nodeId, dir) =>
         edit('', (p) => {

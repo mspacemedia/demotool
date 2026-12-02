@@ -7,6 +7,7 @@ import { resolveParams } from './params';
 import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
 import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
+import { PixelSort } from './render/pixelsort';
 import { Bloom, createTonemapMaterial, FullscreenPass, makeTarget, MipCopy, PingPong } from './render/passes';
 import { ImageNodeRuntime } from './render/image';
 import { ArrayRuntime } from './render/array';
@@ -80,6 +81,11 @@ interface BloomRuntime {
   bloom: Bloom;
   pp: PingPong;
 }
+interface PixelSortRuntime {
+  kind: 'pixelsort';
+  sort: PixelSort;
+  pp: PingPong;
+}
 interface ScrollerImageRuntime {
   kind: 'scroller';
   scroller: ScrollerRuntime;
@@ -90,7 +96,7 @@ interface ImageNodeImageRuntime {
   image: ImageNodeRuntime;
   pp: PingPong;
 }
-type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
+type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
 
 /**
  * The renderer shared by the editor, the standalone player and the video exporter.
@@ -327,6 +333,7 @@ export class Engine {
       rt.physics?.dispose();
     }
     if (rt.kind === 'bloom') rt.bloom.dispose();
+    if (rt.kind === 'pixelsort') rt.sort.dispose();
     if (rt.kind === 'scroller') rt.scroller.dispose();
     if (rt.kind === 'image') rt.image.dispose();
   }
@@ -418,6 +425,7 @@ export class Engine {
       if (node.type === 'shader') tex = this.renderShader(scene, node, ctx);
       else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx);
       else if (node.type === 'bloom') tex = this.renderBloom(scene, node, ctx);
+      else if (node.type === 'pixelsort') tex = this.renderPixelSort(scene, node, ctx);
       else if (node.type === 'scroller') tex = this.renderScroller(scene, node, ctx);
       else if (node.type === 'image') tex = this.renderImageNode(scene, node, ctx);
       else if (node.type === 'output') tex = this.inputImage(scene, node.id, 'image', ctx);
@@ -763,6 +771,34 @@ export class Engine {
       strength: p.strength?.[0] ?? 0.8,
       radius: p.radius?.[0] ?? 0.6,
       tint: p.tint ?? [1, 1, 1],
+    });
+    rt.pp.swap();
+    return rt.pp.read.texture;
+  }
+
+  private renderPixelSort(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'pixelsort') {
+      if (rt) this.disposeImageRuntime(rt);
+      rt = { kind: 'pixelsort', sort: new PixelSort(), pp: new PingPong(this.width, this.height) };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const input = this.inputImage(scene, node.id, 'image', ctx);
+    if (!input) return null;
+    const mask = this.inputImage(scene, node.id, 'mask', ctx);
+    const p = this.params(scene, node, ctx);
+    const f = (k: string, d: number) => p[k]?.[0] ?? d;
+    rt.sort.render(this.renderer, this.pass, input, mask, [this.width, this.height], rt.pp.write, {
+      axis: f('direction', 0),
+      sortBy: f('sortBy', 0),
+      reverse: f('reverse', 0) > 0.5,
+      lo: f('lo', 0.25),
+      hi: f('hi', 0.85),
+      invert: f('invert', 0) > 0.5,
+      maxLen: f('maxLength', 400),
+      randomness: f('randomness', 0.5),
+      progress: f('progress', 1),
+      amount: f('amount', 1),
     });
     rt.pp.swap();
     return rt.pp.read.texture;

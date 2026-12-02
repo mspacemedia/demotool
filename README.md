@@ -239,6 +239,7 @@ The **block tunnel** has controls for:
 Add them with **Add effect** (they are applied in order and can be reordered):
 - sine scroller, bloom, RGB split, film grain, vignette, glitch, CRT, colour grade, feedback trails, kaleidoscope, pixelate, mirror
 - retro dither (Bayer, 1-bit or limited palettes), VHS tape, zoom blur, neon edges, halftone, beat strobe/invert, wave displace, duotone, ASCII text mode
+- blur (Gaussian, motion, tilt-shift, lens), sharpen / clarity, film emulation (stocks, halation, gate weave, grain, dust), anamorphic flare, LUT (.cube or PNG), heat haze, pixel sort, painterly (Kuwahara), riso print, grow / shrink (morphology), chroma key
 
 ## Sine scroller
 **Add effect → Sine scroller (text)** draws scrolling text over the scene. The text and font are set in the Inspector.

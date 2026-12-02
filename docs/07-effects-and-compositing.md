@@ -4,21 +4,36 @@
 Effects are shader nodes that take an image on `iChannel0` and output a changed one. Add them with **+ Add effect** in the Outliner, which puts them on top of the chain, or with **+ Add node** in the Graph.
 
 Available effects:
-- **Look:** bloom, colour grade, vignette, film grain, duotone, outer glow.
+- **Look:** bloom, colour grade, vignette, film grain, duotone, outer glow, and:
+  - **Film emulation:** a film stock (warm negative, cool slide, bleach bypass, cross-processed, black & white), **halation** (the red-orange glow film gets around highlights), gate weave, flicker, grain that is strongest in the midtones, and dust and scratches. Weave, flicker, grain and dust change **film fps** times a second (24 by default).
+  - **Anamorphic flare:** long horizontal streaks from lights brighter than **threshold**, like a widescreen lens. **keep colour** chooses between the classic blue streak and the light's own colour; **ghosts** add lens reflections mirrored through the centre.
+  - **LUT:** a colour grade from a lookup table. See [LUTs](#luts).
 - **Retro:** CRT, VHS tape, retro dither (Bayer, 1-bit or palettes), halftone, ASCII text mode, pixelate.
-- **Glitch and motion:** glitch, RGB split, zoom blur, wave displace, feedback trails.
+- **Glitch and motion:** glitch, RGB split, zoom blur, wave displace, feedback trails, and:
+  - **Heat haze:** rising, shimmering refraction. **area** puts it everywhere, in a band rising from the bottom (**reach**), or above bright areas, which count as hot. **direction** turns the whole effect (90 = rising). **show area** tints where it acts.
+  - **Pixel sort:** runs of pixels whose brightness is between **low** and **high** get sorted, by brightness, hue, saturation or one colour, along rows or columns. Pixels outside the range stay put and split the runs; **max length** cuts long runs, and **randomness** varies the cuts from row to row. A wired **mask** (white = sort) limits where it acts. **progress** below 1 stops the sort part-way, for blocky half-sorted glitches; animate it from 0 to 1 to watch the image sort itself. It is the heaviest effect: about 10 ms a frame for rows at 1080p on a laptop GPU, and twice that for columns.
 - **Geometry:** kaleidoscope, mirror.
 - **Blur and sharpen:**
-  - **Blur** has four modes: Gaussian, directional (motion, with an angle), tilt-shift (a sharp horizontal band, set by **focus position** and **focus size**) and lens (a sharp point, set by **focus centre**). **Radius** is in pixels at 1080p and can be keyframed up to 200 at almost no extra cost. **Bass blur** widens it on the bass.
+  - **Blur** has four modes: Gaussian, directional (motion, with an angle), tilt-shift (a sharp band, set by **focus position** and **focus size**, and slanted by **angle**) and lens (a sharp point, set by **focus centre**). **Radius** is in pixels at 1080p and can be keyframed up to 200 at almost no extra cost. **Bass blur** widens it on the bass.
   - **Sharpen / clarity** has two modes: *Sharpen* for fine detail, and *Clarity* for local contrast over a wider radius. **Threshold** leaves grain and noise alone, **limit** stops halos at strong edges, and **luma only** avoids colour fringes.
-- **Edges:** neon edges.
+- **Edges:** neon edges, and **grow / shrink** (morphology): dilate grows bright areas, erode grows dark ones, outline keeps only the edges. *By brightness* moves whole pixels (no new colours). To remove small bright specks, chain an Erode and then a Dilate with the same radius; to fill small dark holes, the other way round.
+- **Stylise:**
+  - **Painterly (Kuwahara):** flat areas turn into brush strokes while edges stay sharp. **anisotropy** stretches the strokes along edges and flowing lines; **sharpness** makes the strokes crisper.
+  - **Riso print:** the picture separated into two or three spot inks (pink, blue and yellow to start), each screened as dots or grain and slightly out of register, on textured paper. **jitter** shifts the layers every frame.
 - **Rhythm:** beat strobe / invert.
 - **Text:** sine scroller. Its **mirror** adds a water-style reflection. **mirror offset** sets how far below the text the water line is (in text heights; raise it when a big wave dips the letters into their reflection, and raise **y** with it if the reflection goes off-screen), and **mirror fade** sets how far down the reflection reaches. **fade in** and **fade out** fade the letters where they enter and where they leave: the screen edges on a line, the ends of the arc on a circle (as a fraction of the path; they swap with a negative speed).
   - **Path → Circle** runs the text round a ring instead of across the screen. **centre** and **radius** place the ring (the middle of the letters sits on it), **arc** shows only part of it (180 = a half circle), and **arc position** says where that part is (90 = top, -90 = bottom; animate it to swing the arc round). **facing**: *Outward* letters stand on the ring and read clockwise; *Inward* letters hang inside it and read along the bottom. **squash** flattens the ring into an ellipse, like a ring seen at an angle.
   - Speed, loop, gap, size, wave (now along the ring, in and out), outline, shadow, rainbow and opacity all work on the ring. On a full ring the gap stretches a little so that a whole number of repeats fits round it with no seam; a text longer than the ring has a start and an end, which **fade in** / **fade out** soften. The mirror only applies to the line.
-- **Compositing:** merge layers, blend / mask, displace by map.
+- **Compositing:** merge layers, blend / mask, displace by map, and **chroma key**: removes a green or blue screen. Pick the **key colour**, then raise **tolerance** until the background is gone and **softness** until the edges look natural; **spill** takes the green cast off edges and hair, and **edge shrink** eats into the edge. **Output** gives the picture with alpha (put it over something with Merge layers, Normal + use alpha), the picture over iChannel1, or the matte itself (white = kept) to check the key.
 
 Order matters: CRT *after* bloom gives glowing scanlines, while bloom after CRT blurs them. Reorder with **↑ ↓** in the Outliner.
+
+## LUTs
+The **LUT** effect grades the picture with a colour lookup table, the kind colourists and cameras export.
+1. Import the LUT in **Assets**: a `.cube` file (3D or 1D), or a PNG LUT (a 512×512 grid of 8×8 tiles, or a strip such as 256×16 or 1024×32).
+2. Add the **LUT** effect. It picks the newest LUT in the project for **iChannel1**. To use another one, choose it for iChannel1 in the Inspector.
+
+**amount** mixes with the original, **exposure** adjusts the picture before the lookup, and **input gamma** suits LUTs made for linear or log footage. If a PNG LUT looks wrong, try **flip green**. **show LUT** shows the lookup image itself, to check it loaded. If iChannel1 isn't a LUT, the effect passes the picture through unchanged.
 
 ## Merge layers
 **Merge layers** plays up to four images on top of each other. For example: a Kaliset flight with a ring wormhole over it.
