@@ -41,7 +41,8 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **image** | a picture (a texture) | Shader → Output |
 | **object** | a 3D object | 3D Text → Render 3D |
 | **camera** | a camera | Camera → Render 3D |
-| **field** (cyan) | a field's shape and effects | Field → Array, Particles or Render 3D |
+| **field** (cyan) | a field's shape and effects | Field → Array, Particles, Cloth or Render 3D |
+| **spline** (pink) | a path through points | Spline → Sweep, Lathe or Camera |
 | **value** (yellow) | a control value | LFO → Combine |
 
 - **Connect:** drag from an output port (right) to an input port (left).
@@ -63,7 +64,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **Merge layers** | Stacks up to four images with blend modes. See [compositing](07-effects-and-compositing.md#merge-layers). |
 | **Scroller** | Classic sine text scroller over its input |
 
-**3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field. See [3D scenes](05-3d.md).
+**3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth. See [3D scenes](05-3d.md).
 
 **Signal nodes** (yellow): control values, not pictures: frequency band, envelope, sample & hold, step sequencer, Euclidean rhythm, LFO, combine, MIDI and OSC input. They drive params through the ∿ modulator (source *Signal node*), and the yellow **value** ports wire signals into Combine. See [signal nodes](08-animation.md#signal-nodes).
 

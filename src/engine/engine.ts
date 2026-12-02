@@ -4,7 +4,10 @@ import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, stereoWave, type AnalysisSou
 import { channelBindings, type ChannelBinding } from './channels';
 import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
 import { resolveParams } from './params';
-import { makeField, type Field } from './fields';
+import { fieldForce, makeField, type Field } from './fields';
+import { LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
+import { ClothRuntime, FractureRuntime, MetaballRuntime, MorphRuntime, TrailRuntime } from './render/geometry/nodes2';
+import { rangeLevelAt, SPECTRUM_RATE } from './audio';
 import type { ModContext } from './modulation';
 import { evalSignal, isSignalType, type SignalEnv } from './signals';
 import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
@@ -15,7 +18,7 @@ import { FrameHistory, SimState } from './render/simulation';
 import { AUX_PORTS, Render3DPasses, type AuxPort } from './render/passes3d';
 import { deformOfMaterial } from './render/shaderProgram';
 import { shaderPragmas, type ShaderPragmas } from './shaders/glsl';
-import { Bloom, createTonemapMaterial, FullscreenPass, makeTarget, MipCopy, PingPong } from './render/passes';
+import { Bloom, createTonemapMaterial, FullscreenPass, fullscreenMaterial, makeTarget, MipCopy, PingPong } from './render/passes';
 import { ImageNodeRuntime } from './render/image';
 import { ArrayRuntime } from './render/array';
 import { emitSignature, ParticleRuntime, type EmitHost } from './render/particles';
@@ -339,6 +342,11 @@ export class Engine {
     return rt;
   }
 
+  /** A note a 3D node left for the Inspector (e.g. why a morph is approximate), or empty. */
+  nodeNote(nodeId: string): string {
+    return (this.objectRuntimes.get(nodeId) as { note?: string } | undefined)?.note ?? '';
+  }
+
   private objectRuntime(node: GraphNode): ObjectRuntime | null {
     let rt = this.objectRuntimes.get(node.id);
     if (!rt) {
@@ -348,6 +356,15 @@ export class Engine {
       else if (node.type === 'light') rt = new LightRuntime();
       else if (node.type === 'array') rt = new ArrayRuntime();
       else if (node.type === 'particles') rt = new ParticleRuntime();
+      else if (node.type === 'spline') rt = new SplineRuntime();
+      else if (node.type === 'sweep') rt = new SweepRuntime();
+      else if (node.type === 'lathe') rt = new LatheRuntime();
+      else if (node.type === 'terrain') rt = new TerrainRuntime();
+      else if (node.type === 'trail') rt = new TrailRuntime();
+      else if (node.type === 'morph') rt = new MorphRuntime();
+      else if (node.type === 'metaballs') rt = new MetaballRuntime();
+      else if (node.type === 'fracture') rt = new FractureRuntime();
+      else if (node.type === 'cloth') rt = new ClothRuntime();
       else return null;
       this.objectRuntimes.set(node.id, rt);
     }
@@ -834,7 +851,22 @@ export class Engine {
           this.evaluatingObjects.delete(node.id);
         }
       }
-      if (rt instanceof ArrayRuntime) rt.setSource(srcObj, src?.type === 'mesh' ? Math.round(this.frameParams.get(src.id)?.shape?.[0] ?? 2) : null);
+      if (rt instanceof ArrayRuntime) {
+        rt.setSource(srcObj, src?.type === 'mesh' ? Math.round(this.frameParams.get(src.id)?.shape?.[0] ?? 2) : null);
+        // Object surface layout: the object to spread the copies over
+        const se = inputEdges(scene.graph, node.id, 'surface')[0];
+        const sn = se && !this.evaluatingObjects.has(se.from) ? nodeById(scene.graph, se.from) : undefined;
+        let surf: THREE.Object3D | null = null;
+        if (sn) {
+          this.evaluatingObjects.add(node.id);
+          try {
+            surf = this.evalObject(scene, sn, ctx);
+          } finally {
+            this.evaluatingObjects.delete(node.id);
+          }
+        }
+        rt.surface = surf;
+      }
       else rt.setSource(srcObj);
     }
     const params = this.params(scene, node, ctx);
@@ -847,6 +879,25 @@ export class Engine {
       }
     }
     if (rt instanceof ParticleRuntime) this.emitParticles(scene, node, rt, params, ctx);
+    if (rt instanceof SweepRuntime || rt instanceof LatheRuntime) {
+      for (const port of ['path', 'profile']) rt.splines[port] = this.splineInput(scene, node.id, port, ctx);
+    }
+    if (rt instanceof TerrainRuntime) this.feedTerrain(scene, node, rt, params, ctx);
+    if (rt instanceof MorphRuntime) (rt.from = this.objectInput(scene, node.id, 'from', ctx)), (rt.to = this.objectInput(scene, node.id, 'to', ctx));
+    if (rt instanceof FractureRuntime) rt.source = this.objectInput(scene, node.id, 'object', ctx);
+    if (rt instanceof TrailRuntime) rt.leaderAt = this.leaderFn(scene, node.id, ctx);
+    if (rt instanceof ClothRuntime) {
+      const fieldNodes = this.fieldNodes(scene, node.id);
+      rt.setSignature(this.fieldSignature(scene, node, fieldNodes, ctx));
+      rt.paramsAt = this.paramsAtFn(scene, node, ctx);
+      const fieldsAt = fieldNodes.length ? this.fieldsAtFn(scene, fieldNodes, ctx) : null;
+      rt.forceAt = fieldsAt
+        ? (t) => {
+            const fs = fieldsAt(t).filter((f) => f.forces);
+            return fs.length ? (x, y, z, out) => void fieldForce(fs, x, y, z, out) : null;
+          }
+        : null;
+    }
     if (rt.deform) {
       updateDeformUniforms(rt.deform, ctx, params);
       // image input: another node's output mapped onto the surface (a loop back to this Render 3D = previous frame)
@@ -895,7 +946,7 @@ export class Engine {
       this.cameraRuntimes.set(camNode.id, camRt);
       camParams = this.params(scene, camNode, ctx);
     }
-    const sceneCamera = camRt.update(camParams, ctx, this.width / this.height);
+    const sceneCamera = camRt.update(camParams, ctx, this.width / this.height, camNode ? { path: this.splineInput(scene, camNode.id, 'path', ctx), target: this.splineInput(scene, camNode.id, 'targetPath', ctx) } : undefined);
     if (camNode) this.frameCameras.set(camNode.id, sceneCamera);
     const view = this.editorView;
     let camera = sceneCamera;
@@ -1077,6 +1128,84 @@ export class Engine {
     if (rebuilt) for (const o of objects) o.rt.update(this.frameParams.get(o.node.id) ?? {}, ctx, o.node.data); // back to this frame's pose
     r3d.physics.apply();
   }
+
+  /** The object wired into a node's input (evaluated for this frame, not drawn by itself), or null. */
+  private objectInput(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): THREE.Object3D | null {
+    const e = inputEdges(scene.graph, nodeId, port)[0];
+    const n = e && !this.evaluatingObjects.has(e.from) ? nodeById(scene.graph, e.from) : undefined;
+    if (!n) return null;
+    this.evaluatingObjects.add(nodeId);
+    try {
+      return this.evalObject(scene, n, ctx);
+    } finally {
+      this.evaluatingObjects.delete(nodeId);
+    }
+  }
+
+  /** Trail: where the followed object is at any scene time (its own position param: keys and modulators). */
+  private leaderFn(scene: Scene, nodeId: string, ctx: FrameCtx): ((t: number) => THREE.Vector3) | null {
+    const e = inputEdges(scene.graph, nodeId, 'object')[0];
+    const n = e && nodeById(scene.graph, e.from);
+    if (!n) return null;
+    const at = this.paramsAtFn(scene, n, ctx);
+    return (t) => new THREE.Vector3().fromArray(at(t).position ?? [0, 0, 0]);
+  }
+
+  /** A node's params at any scene time (keys and modulators), for things that look back or step through time. */
+  private paramsAtFn(scene: Scene, n: GraphNode, ctx: FrameCtx): (t: number) => ParamValues {
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const prefix = `${scene.id}/${n.id}/`;
+    const modded = !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
+    return (t) => resolveParams(project, scene.id, n, t, modded ? this.modsAt(scene, t + songOffset, t) : undefined);
+  }
+
+  /** The spline wired into a node's input (evaluated for this frame), or null. */
+  private splineInput(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): SplineRef | null {
+    const e = inputEdges(scene.graph, nodeId, port)[0];
+    const n = e && nodeById(scene.graph, e.from);
+    if (!n || n.type !== 'spline' || this.evaluatingObjects.has(n.id)) return null;
+    this.evalObject(scene, n, ctx);
+    const rt = this.objectRuntimes.get(n.id);
+    return rt instanceof SplineRuntime ? rt.ref : null;
+  }
+
+  private heightTarget: THREE.WebGLRenderTarget | null = null;
+  /** Terrain inputs: a height image read back from the GPU, or the music's spectrum. */
+  private feedTerrain(scene: Scene, node: GraphNode, rt: TerrainRuntime, p: ParamValues, ctx: FrameCtx): void {
+    const mode = Math.round(p.mode?.[0] ?? 0);
+    rt.heightImage = null;
+    rt.spectrum = null;
+    if (mode === 2) {
+      const tex = this.inputImage(scene, node.id, 'height', ctx);
+      if (!tex) return;
+      const n = Math.max(4, Math.min(256, Math.round(p.resolution?.[0] ?? 96)));
+      if (!this.heightTarget || this.heightTarget.width !== n) {
+        this.heightTarget?.dispose();
+        this.heightTarget = makeTarget(n, n);
+      }
+      const copy = (this.copyMat ??= fullscreenMaterial('uniform sampler2D tSrc;\nvoid main() { outColor = texture(tSrc, vec2(vUv.x, 1.0 - vUv.y)); }', { tSrc: { value: null } }));
+      copy.uniforms.tSrc.value = tex;
+      this.pass.render(this.renderer, copy, this.heightTarget);
+      const raw = new Uint16Array(n * n * 4);
+      this.renderer.readRenderTargetPixels(this.heightTarget, 0, 0, n, n, raw);
+      const data = new Float32Array(n * n);
+      for (let i = 0; i < n * n; i++) data[i] = 0.2126 * THREE.DataUtils.fromHalfFloat(raw[i * 4]) + 0.7152 * THREE.DataUtils.fromHalfFloat(raw[i * 4 + 1]) + 0.0722 * THREE.DataUtils.fromHalfFloat(raw[i * 4 + 2]);
+      // rebuild the mesh only when the heights changed (a still image is read once per frame but not rebuilt)
+      let h = 2166136261;
+      for (let i = 0; i < raw.length; i += 4) h = Math.imul(h ^ raw[i] ^ (raw[i + 1] << 8), 16777619);
+      rt.heightImage = { data, w: n, h: n, key: String(h >>> 0) };
+    } else if (mode === 3 && this.audio) {
+      const audio = this.audio;
+      const lo = Math.max(1, p.freqLow?.[0] ?? 40), hi = Math.max(lo * 1.01, p.freqHigh?.[0] ?? 8000);
+      const ratio = hi / lo;
+      rt.spectrum = (t, x) => {
+        const f0 = lo * Math.pow(ratio, x), f1 = lo * Math.pow(ratio, Math.min(1, x + 0.02));
+        return rangeLevelAt(audio, Math.round(t * SPECTRUM_RATE), f0, f1);
+      };
+    }
+  }
+  private copyMat: THREE.RawShaderMaterial | null = null;
 
   /** Field nodes wired into a node's "fields" input. */
   private fieldNodes(scene: Scene, nodeId: string): GraphNode[] {

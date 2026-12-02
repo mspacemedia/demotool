@@ -1,9 +1,11 @@
 import { param, type ParamSpec } from '../paramSpec';
+import { PIN_MODES } from '../physics/cloth';
 import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
 import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
+import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
  * Port types:
@@ -12,7 +14,7 @@ import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
  *  camera - a camera for a Render 3D node
  *  value  - a control signal (1-4 numbers per frame) from a signal node
  */
-export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field';
+export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field' | 'spline';
 
 export interface PortDef {
   type: PortType;
@@ -129,8 +131,8 @@ const physicsWorld = (): ParamSpec[] => [
   param('floorFriction', 'float', 0.6, { min: 0, max: 2, label: 'floor friction' }),
 ];
 
-export const ARRAY_MODES = ['Line', 'Grid', 'Circle', 'Spiral', 'Scatter (in a box)', 'Sphere surface'];
-export const ARRAY_MODE = { line: 0, grid: 1, circle: 2, spiral: 3, scatter: 4, sphere: 5 } as const;
+export const ARRAY_MODES = ['Line', 'Grid', 'Circle', 'Spiral', 'Scatter (in a box)', 'Sphere surface', 'Object surface'];
+export const ARRAY_MODE = { line: 0, grid: 1, circle: 2, spiral: 3, scatter: 4, sphere: 5, surface: 6 } as const;
 /** Upper limit of copies an Array node makes (grid counts are clamped to it). */
 export const MAX_ARRAY_COPIES = 1000;
 
@@ -140,7 +142,7 @@ export const PARTICLE_SHAPES = ['Sphere', 'Cube', 'Tetrahedron', 'Diamond (octah
 
 /** Copies of the object wired into an Array node, laid out as a line, grid, circle, spiral, scatter or sphere. */
 const arrayParams = (): ParamSpec[] => [
-  param('mode', 'int', 1, { options: ARRAY_MODES, header: 'Array', label: 'layout' }),
+  param('mode', 'int', 1, { options: ARRAY_MODES, header: 'Array', label: 'layout', tooltip: 'Object surface: copies spread over the object wired into "surface", standing on it (seed picks the spots)' }),
   param('count', 'int', 8, { min: 1, max: 500, step: 1, tooltip: 'Number of copies (Grid uses grid counts instead)' }),
   param('grid', 'vec3', [4, 4, 1], { min: 1, max: 20, step: 1, label: 'grid counts', tooltip: 'Grid: copies along x, y and z' }),
   param('spacing', 'vec3', [1.2, 1.2, 1.2], { min: -10, max: 10, tooltip: 'Line / Grid: distance between copies. Scatter: size of the box' }),
@@ -148,7 +150,7 @@ const arrayParams = (): ParamSpec[] => [
   param('radius', 'float', 2, { min: 0, max: 20, tooltip: 'Circle / Spiral / Sphere surface' }),
   param('arc', 'float', 360, { min: -3600, max: 3600, ...deg, tooltip: 'Circle / Spiral: angle covered by the copies (more than 360° = several turns)' }),
   param('rise', 'float', 0.2, { min: -5, max: 5, tooltip: 'Spiral: height gained per copy' }),
-  param('faceOut', 'float', 1, { toggle: true, label: 'face out', tooltip: 'Circle / Spiral / Sphere: turn each copy so its front faces away from the centre' }),
+  param('faceOut', 'float', 1, { toggle: true, label: 'face out', tooltip: 'Circle / Spiral / Sphere: turn each copy so its front faces away from the centre. Object surface: stand each copy up along the surface' }),
   param('stepRotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg, header: 'Per copy', label: 'step rotation', tooltip: 'Extra rotation added for each copy (copy n turns n times this)' }),
   param('stepScale', 'float', 1, { min: 0.5, max: 1.5, label: 'step scale', tooltip: 'Each copy is this much bigger than the one before' }),
   param('spin', 'vec3', [0, 0, 0], { min: -720, max: 720, unit: '°/s', tooltip: 'Every copy spins around its own centre' }),
@@ -293,15 +295,19 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'camera',
     label: 'Camera',
     category: '3d',
-    inputs: {},
+    // path: fly along a spline; targetPath: look at a point running along another spline
+    inputs: { path: { type: 'spline' }, targetPath: { type: 'spline' } },
     outputs: { camera: 'camera' },
     params: [
-      param('position', 'vec3', [0, 1.2, 5], { min: -20, max: 20, header: 'Placement' }),
+      param('position', 'vec3', [0, 1.2, 5], { min: -20, max: 20, header: 'Placement', tooltip: 'Ignored while a path is wired' }),
       param('target', 'vec3', [0, 0.6, 0], { min: -20, max: 20, tooltip: 'Point the camera looks at' }),
       param('roll', 'float', 0, { min: -180, max: 180, ...deg }),
       param('fov', 'float', 45, { min: 5, max: 140, ...deg, header: 'Lens' }),
       param('shake', 'float', 0, { min: 0, max: 1, header: 'Shake', tooltip: 'Handheld wobble amount (deterministic noise)' }),
       param('shakeSpeed', 'float', 3, { min: 0, max: 30 }),
+      param('progress', 'float', 0, { min: 0, max: 1, header: 'Path', tooltip: 'Where along the wired path the camera is (0 = its start, 1 = its end). Keyframe it to fly' }),
+      param('lookAhead', 'float', 0.02, { min: 0, max: 0.3, label: 'look ahead', tooltip: "Look at the point this far ahead on the path (0 = look at the target instead). With a target path wired, how far ahead the target runs" }),
+      param('pathOffset', 'vec3', [0, 0, 0], { min: -5, max: 5, label: 'path offset', tooltip: 'Fly beside the path: right, up, forward, relative to the direction of travel' }),
     ],
   },
   model: {
@@ -388,7 +394,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'array',
     label: 'Array',
     category: '3d',
-    inputs: { object: { type: 'object' }, fields: { type: 'field', multi: true } },
+    // surface: Object surface layout scatters the copies over this object
+    inputs: { object: { type: 'object' }, fields: { type: 'field', multi: true }, surface: { type: 'object' } },
     outputs: { object: 'object' },
     params: [...transform(), ...arrayParams(), ...physics(), matte()],
   },
@@ -399,6 +406,255 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     inputs: { object: { type: 'object' }, fields: { type: 'field', multi: true } },
     outputs: { object: 'object' },
     params: [...particleParams(), matte()],
+  },
+  spline: {
+    type: 'spline',
+    label: 'Spline',
+    category: '3d',
+    inputs: {},
+    // spline: a path for Sweep, Lathe and the Camera; object: drawn as a line when wired into a Render 3D
+    outputs: { spline: 'spline', object: 'object' },
+    params: [
+      param('kind', 'int', 0, { options: SPLINE_KINDS, header: 'Spline', tooltip: 'Smooth: a curve through the points. Corners: straight lines between them' }),
+      param('closed', 'float', 0, { toggle: true, tooltip: 'Join the last point back to the first (a loop)' }),
+      param('tension', 'float', 0.5, { min: 0, max: 1, tooltip: 'Smooth: how tightly the curve bends at the points' }),
+      ...transform(),
+      param('lineColor', 'vec3', [0.3, 0.9, 1], { color: true, header: 'Line', label: 'line colour', tooltip: 'When wired into a Render 3D, the spline is drawn as a line' }),
+      param('lineIntensity', 'float', 1, { min: 0, max: 10, label: 'line brightness', tooltip: 'Above 1 glows with Bloom' }),
+      param('drawStart', 'float', 0, { min: 0, max: 1, label: 'draw start' }),
+      param('drawEnd', 'float', 1, { min: 0, max: 1, label: 'draw end', tooltip: 'Animate from 0 to 1 to draw the line on' }),
+    ],
+  },
+  sweep: {
+    type: 'sweep',
+    label: 'Sweep',
+    category: '3d',
+    inputs: { path: { type: 'spline' }, profile: { type: 'spline' }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('profile', 'int', 0, { options: PROFILE_SHAPES, header: 'Profile', tooltip: 'The cross-section. Profile spline: the spline wired into "profile" (drawn in its x / y plane)' }),
+      param('radius', 'float', 0.15, { min: 0, max: 3, tooltip: 'Circle / Star' }),
+      param('sides', 'int', 16, { min: 3, max: 64, step: 1, tooltip: 'Circle: smoothness (3 = triangle, 4 = square, 6 = hexagon…)' }),
+      param('width', 'float', 0.4, { min: 0, max: 5, tooltip: 'Rectangle' }),
+      param('height', 'float', 0.1, { min: 0, max: 5, tooltip: 'Rectangle' }),
+      param('starPoints', 'int', 5, { min: 2, max: 24, step: 1, label: 'star points' }),
+      param('innerRadius', 'float', 0.5, { min: 0, max: 1, label: 'inner radius', tooltip: 'Star: depth of the points' }),
+      param('segments', 'int', 128, { min: 4, max: 1024, step: 1, header: 'Along the path', tooltip: 'Steps along the whole path' }),
+      param('start', 'float', 0, { min: 0, max: 1, tooltip: 'Where the sweep begins along the path' }),
+      param('end', 'float', 1, { min: 0, max: 1, tooltip: 'Where it ends: animate from 0 to 1 to grow it along the path' }),
+      param('profileTwist', 'float', 0, { min: -3600, max: 3600, ...deg, label: 'twist', tooltip: 'Turn of the profile from the start of the path to its end' }),
+      param('taper', 'float', 1, { min: 0, max: 4, tooltip: 'Size of the profile at the end of the path (1 = no taper, 0 = a point)' }),
+      param('caps', 'float', 1, { toggle: true, tooltip: 'Close the ends' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
+  lathe: {
+    type: 'lathe',
+    label: 'Lathe',
+    category: '3d',
+    inputs: { profile: { type: 'spline' }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('profile', 'int', 0, { options: LATHE_PROFILES, header: 'Lathe', tooltip: 'The outline turned around the y axis. Profile spline: the spline wired into "profile" (x = radius, y = height)' }),
+      param('segments', 'int', 64, { min: 3, max: 256, step: 1, tooltip: 'Steps around (3 = triangular, 4 = square…)' }),
+      param('angle', 'float', 360, { min: 1, max: 360, ...deg, tooltip: 'How far around it goes (less than 360 cuts it open)' }),
+      param('startAngle', 'float', 0, { min: -360, max: 360, ...deg, label: 'start angle' }),
+      param('radiusScale', 'float', 1, { min: 0, max: 4, label: 'radius ×', tooltip: 'Widen or narrow the outline' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 2, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
+  terrain: {
+    type: 'terrain',
+    label: 'Terrain',
+    category: '3d',
+    // height: any image (a shader, an Image node) as a height map; image: painted on the surface
+    inputs: { height: { type: 'image' }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('mode', 'int', 0, { options: TERRAIN_MODES, header: 'Terrain', tooltip: "Height image: the image wired into 'height' (bright = high). Audio waterfall: the music's spectrum, now at the front and the past behind" }),
+      param('width', 'float', 20, { min: 1, max: 200 }),
+      param('length', 'float', 20, { min: 1, max: 200 }),
+      param('resolution', 'int', 96, { min: 4, max: 256, step: 1, tooltip: 'Grid points along each side (cost grows with the square)' }),
+      param('heightScale', 'float', 2, { min: -20, max: 20, label: 'height' }),
+      param('hillScale', 'float', 0.15, { min: 0.005, max: 2, header: 'Noise', label: 'noise scale', tooltip: 'Smaller = wider hills' }),
+      param('octaves', 'int', 5, { min: 1, max: 8, step: 1, tooltip: 'Layers of detail' }),
+      param('roughness', 'float', 0.5, { min: 0, max: 1, tooltip: 'How strong each finer layer is' }),
+      param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+      param('offset', 'vec3', [0, 0, 0], { min: -100, max: 100, tooltip: 'Slide the landscape (x and z)' }),
+      param('scroll', 'vec3', [0, 0, 0], { min: -50, max: 50, unit: '/s', tooltip: 'Keep sliding the landscape (x and z, units a second): an endless flight. Height image: wraps around' }),
+      param('history', 'float', 4, { min: 0.5, max: 30, unit: 's', header: 'Audio waterfall', tooltip: 'Seconds of music from the front row to the back' }),
+      param('freqLow', 'float', 40, { min: 20, max: 20000, unit: 'Hz', label: 'lowest', tooltip: 'Frequency at the left edge' }),
+      param('freqHigh', 'float', 8000, { min: 20, max: 20000, unit: 'Hz', label: 'highest', tooltip: 'Frequency at the right edge (spaced like a piano: each octave the same width)' }),
+      param('heightColors', 'float', 0, { toggle: true, header: 'Colour by height', label: 'on' }),
+      param('lowColor', 'vec3', [0.1, 0.15, 0.4], { color: true, label: 'low' }),
+      param('highColor', 'vec3', [1, 0.9, 0.8], { color: true, label: 'high' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
+  trail: {
+    type: 'trail',
+    label: 'Trail',
+    category: '3d',
+    // object: the object it follows (its own keyframed / modulated position; physics and parents are not followed)
+    inputs: { object: { type: 'object' }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('length', 'float', 1, { min: 0.05, max: 10, unit: 's', header: 'Trail', tooltip: 'How many seconds of the path it shows' }),
+      param('samples', 'int', 48, { min: 3, max: 256, step: 1, tooltip: 'Points along the trail (more = smoother)' }),
+      param('shape', 'int', 0, { options: ['Tube', 'Flat ribbon'] }),
+      param('radius', 'float', 0.05, { min: 0, max: 2, tooltip: 'Tube: thickness at the head' }),
+      param('sides', 'int', 8, { min: 3, max: 32, step: 1, tooltip: 'Tube: smoothness around' }),
+      param('width', 'float', 0.3, { min: 0, max: 5, tooltip: 'Ribbon: width at the head' }),
+      param('taper', 'float', 0, { min: 0, max: 2, tooltip: 'Size at the tail (0 = a point, 1 = as thick as the head)' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 2, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 2, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+    ],
+  },
+  morph: {
+    type: 'morph',
+    label: 'Morph',
+    category: '3d',
+    inputs: { from: { type: 'object' }, to: { type: 'object' }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('amount', 'float', 0, { min: 0, max: 1, header: 'Morph', tooltip: '0 = the "from" shape, 1 = the "to" shape. Keyframe it, or put a beat modulator on it' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
+  metaballs: {
+    type: 'metaballs',
+    label: 'Metaballs',
+    category: '3d',
+    inputs: { image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('count', 'int', 8, { min: 1, max: 32, step: 1, header: 'Metaballs', label: 'balls' }),
+      param('strength', 'float', 0.5, { min: 0.05, max: 2, tooltip: 'Size of each ball' }),
+      param('isolation', 'float', 80, { min: 10, max: 300, tooltip: 'Surface level: higher = thinner blobs that merge less' }),
+      param('spread', 'float', 0.6, { min: 0, max: 1.5, tooltip: 'How far the balls wander from the centre' }),
+      param('speed', 'float', 0.5, { min: 0, max: 5 }),
+      param('ballBass', 'float', 0.5, { min: 0, max: 3, label: 'bass swell', tooltip: 'Balls swell on the bass' }),
+      param('floor', 'float', 0, { min: 0, max: 1, tooltip: 'Above 0: a floor the blobs melt into' }),
+      param('resolution', 'int', 40, { min: 12, max: 96, step: 1, tooltip: 'Grid size of the surface (cost grows with the cube)' }),
+      param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+    ],
+  },
+  fracture: {
+    type: 'fracture',
+    label: 'Fracture',
+    category: '3d',
+    inputs: { object: { type: 'object' } },
+    outputs: { object: 'object' },
+    params: [
+      param('pieces', 'int', 24, { min: 2, max: 200, step: 1, header: 'Fracture', tooltip: 'Number of cells the object is cut into (each mesh is cut as its convex shape)' }),
+      param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+      param('explode', 'float', 0, { min: 0, max: 1, tooltip: 'Fly the pieces apart (without physics). Keyframe it from 0 to 1' }),
+      param('distance', 'float', 2, { min: 0, max: 20, tooltip: 'How far the pieces fly at explode 1' }),
+      param('tumble', 'float', 180, { min: 0, max: 1440, ...deg, tooltip: 'How far they turn at explode 1' }),
+      param('gap', 'float', 0, { min: 0, max: 0.9, tooltip: 'Shrink each piece, showing the cracks' }),
+      param('innerColor', 'vec3', [0.9, 0.5, 0.2], { color: true, label: 'inside colour', tooltip: 'Colour of the cut faces' }),
+      param('innerGlow', 'float', 0, { min: 0, max: 20, label: 'inside glow', tooltip: 'Glowing cracks (works with Bloom)' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      matte(),
+      ...physics(),
+    ],
+  },
+  cloth: {
+    type: 'cloth',
+    label: 'Cloth',
+    category: '3d',
+    inputs: { fields: { type: 'field', multi: true }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('clothSize', 'vec2', [2, 2], { min: 0.1, max: 20, header: 'Cloth', label: 'size', tooltip: 'Width and height of the cloth (before the transform)' }),
+      param('resolution', 'int', 24, { min: 4, max: 64, step: 1, tooltip: 'Points along each side (more = finer folds, slower)' }),
+      param('pin', 'int', 0, { options: PIN_MODES, tooltip: 'Which points hold on. Pinned points follow the transform: keyframe the position to drag the cloth' }),
+      param('stiffness', 'float', 1, { min: 0, max: 1, tooltip: 'How much it resists stretching (lower = rubbery)' }),
+      param('bend', 'float', 0.2, { min: 0, max: 1, tooltip: 'How much it resists folding (higher = stiffer, like card)' }),
+      param('damping', 'float', 0.5, { min: 0, max: 10, tooltip: 'Air resistance: higher calms the motion' }),
+      param('gravity', 'vec3', [0, -9.8, 0], { min: -30, max: 30 }),
+      param('wind', 'vec3', [0, 0, 0], { min: -30, max: 30, header: 'Wind' }),
+      param('turbulence', 'float', 0, { min: 0, max: 3, tooltip: 'Gusts: the wind varies through space and time' }),
+      param('floor', 'float', 0, { toggle: true, header: 'Collision' }),
+      param('floorY', 'float', -1, { min: -10, max: 10, label: 'floor height' }),
+      param('sphere', 'vec3', [0, 0, 0], { min: -10, max: 10, label: 'sphere centre', tooltip: 'A ball the cloth drapes over (world space)' }),
+      param('sphereRadius', 'float', 0, { min: 0, max: 10, label: 'sphere radius', tooltip: '0 = no ball' }),
+      param('friction', 'float', 0.8, { min: 0, max: 1, tooltip: 'How much the floor and the ball stop it sliding' }),
+      param('substeps', 'int', 8, { min: 1, max: 32, step: 1, tooltip: 'Solver steps per frame (more = stiffer and steadier, slower)' }),
+      ...transform([0, 1, 0]),
+      param('color', 'vec3', [0.8, 0.15, 0.2], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.8, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 2, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+    ],
   },
   field: {
     type: 'field',
@@ -539,7 +795,7 @@ for (const [type, params] of Object.entries(SIGNAL_PARAMS)) {
 }
 
 /** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
-export const DEFORMABLE = new Set(['mesh', 'text', 'model']);
+export const DEFORMABLE = new Set(['mesh', 'text', 'model', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'cloth']);
 
 /** The code a node exposes to the shader editor: fragment GLSL for shaders, vertex deform for 3D objects. */
 export function nodeCode(node: GraphNode): { field: 'code' | 'vertexCode'; code: string } | null {
@@ -557,6 +813,13 @@ export function paramSpecs(node: GraphNode): ParamSpec[] {
     const clips = Array.isArray(node.data.clipNames) ? (node.data.clipNames as string[]) : [];
     const options = ['(none)', ...clips];
     base = base.map((p) => (p.name === 'animation' ? { ...p, options, max: options.length - 1 } : p));
+  }
+  if (node.type === 'spline') {
+    // one point param per control point (data.pointCount), so every point can be keyframed
+    const n = Math.max(2, Math.min(32, Math.round(Number(node.data.pointCount ?? 4)) || 4));
+    const pts: ParamSpec[] = [];
+    for (let i = 0; i < n; i++) pts.push(param(`p${i + 1}`, 'vec3', defaultSplinePoint(i, n), { min: -20, max: 20, label: `point ${i + 1}`, ...(i === 0 ? { header: 'Points' } : {}) }));
+    base = [...pts, ...base];
   }
   if (DEFORMABLE.has(node.type)) {
     // exposed uniforms of the vertex deform code are params too

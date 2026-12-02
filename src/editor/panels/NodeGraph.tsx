@@ -58,6 +58,27 @@ function DemoEdge(props: EdgeProps) {
 }
 const edgeTypes = { demo: DemoEdge };
 
+/** New geometry nodes connect to the selected node where it fits, and new objects go into the scene's Render 3D. */
+function wireGeometry(scene: Scene, prevId: string | null, type: string) {
+  const st = useEditor.getState();
+  const id = st.selectedNodeId;
+  const fresh = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
+  const prev = fresh.graph.nodes.find((n) => n.id === prevId);
+  if (!id || !prev) return wireObject(fresh, id, type);
+  const has = (node: string, port: string) => fresh.graph.edges.some((e) => e.to === node && e.toPort === port);
+  if (type === 'spline') {
+    if (prev.type === 'sweep') st.connectPorts(scene.id, id, 'spline', prev.id, has(prev.id, 'path') ? 'profile' : 'path');
+    else if (prev.type === 'lathe') st.connectPorts(scene.id, id, 'spline', prev.id, 'profile');
+    else if (prev.type === 'camera') st.connectPorts(scene.id, id, 'spline', prev.id, has(prev.id, 'path') ? 'targetPath' : 'path');
+  } else if (prev.type === 'spline' && (type === 'sweep' || type === 'lathe')) st.connectPorts(scene.id, prev.id, 'spline', id, type === 'sweep' ? 'path' : 'profile');
+  wireObject(fresh, id, type);
+}
+function wireObject(scene: Scene, id: string | null, type: string) {
+  if (!id || !['sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth'].includes(type)) return;
+  const r3d = scene.graph.nodes.find((n) => n.type === 'render3d');
+  if (r3d) useEditor.getState().connectPorts(scene.id, id, 'object', r3d.id, 'objects');
+}
+
 /** A new Field acts on the node that was selected (Array, Particles, or a Render 3D for physics), else on the only Array / Particles. */
 function wireField(scene: Scene, prevId: string | null) {
   const st = useEditor.getState();
@@ -69,8 +90,8 @@ function wireField(scene: Scene, prevId: string | null) {
   if (target) st.connectPorts(scene.id, field, 'field', target.id, 'fields');
 }
 
-const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌' };
+const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑' };
 
 type DemoData = { node: GraphNode; errors: number };
 type DemoNode = Node<DemoData, 'demo'>;
@@ -294,6 +315,7 @@ function GraphInner() {
       const prev = useEditor.getState().selectedNodeId;
       st.addNode(scene.id, arg, { pos });
       if (arg === 'field') wireField(scene, prev);
+      else wireGeometry(scene, prev, arg);
     }
     else if (kind === 'preset') {
       const pr = presetByKey(arg);

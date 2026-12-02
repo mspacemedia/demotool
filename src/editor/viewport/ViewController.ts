@@ -24,7 +24,7 @@ export interface ViewUi {
 const DEG = Math.PI / 180;
 const AXES: Record<'x' | 'y' | 'z', THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const AXIS_COLOR = { x: 0xff4060, y: 0x80e040, z: 0x4090ff };
-const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles', 'field']);
+const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles', 'field', 'spline', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth']);
 
 interface Modal {
   op: 'G' | 'R' | 'S';

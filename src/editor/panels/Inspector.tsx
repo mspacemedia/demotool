@@ -463,6 +463,8 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
       )}
       {node.type === 'shader' && <ChannelsEditor project={project} scope={scope} node={node} />}
       {isSignalType(node.type) && <SignalPanel project={project} scope={scope} node={node} />}
+      {node.type === 'spline' && <SplinePoints node={node} />}
+      {engine.nodeNote(node.id) && <p className="muted small">{engine.nodeNote(node.id)}</p>}
     </>
   );
 }
@@ -772,6 +774,29 @@ export function Inspector({ hideClips = false }: { hideClips?: boolean } = {}) {
       {clip && !hideClips && <ClipProps clip={clip} project={project} />}
       {audioClip && !hideClips && <AudioClipProps clip={audioClip} project={project} />}
       {!found && (hideClips || (!clip && !audioClip)) && <p className="muted">Select a node in the Graph, an object in the Viewport, or a clip on the Timeline. Scenes are managed in the Scenes tab.</p>}
+    </div>
+  );
+}
+
+/** Number of control points of a Spline (each is a keyframeable param). */
+function SplinePoints({ node }: { node: GraphNode }) {
+  const n = Math.max(2, Math.min(32, Math.round(Number(node.data.pointCount ?? 4)) || 4));
+  const set = (k: number) => {
+    const st = useEditor.getState();
+    st.setNodeData(node.id, { pointCount: Math.max(2, Math.min(32, k)) });
+    if (k > n) {
+      // the new point continues the line from the last two
+      const last = node.params[`p${n}`] ?? [0, 0, 0];
+      const prev = node.params[`p${n - 1}`] ?? [0, 0, 0];
+      st.setParam(node.id, `p${n + 1}`, last.map((v, i) => Math.round((v + (v - prev[i])) * 100) / 100), 0);
+    }
+  };
+  return (
+    <div className="form">
+      <label title="Control points of the spline. Adding one puts it after the last; edit them under Points below">Points</label>
+      <span>
+        <button onClick={() => set(n - 1)} disabled={n <= 2}>−</button> {n} <button onClick={() => set(n + 1)} disabled={n >= 32}>+</button>
+      </span>
     </div>
   );
 }

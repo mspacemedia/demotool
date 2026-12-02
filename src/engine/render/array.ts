@@ -8,6 +8,7 @@ import type { ParamValues } from '../project';
 import type { FrameCtx, ObjectRuntime } from './objects';
 import { fieldEffect, newEffect, type Field } from '../fields';
 import { deformOfMaterial } from './shaderProgram';
+import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 
 const DEG = Math.PI / 180;
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
@@ -29,6 +30,23 @@ export interface CopyPose {
 }
 
 const Z = new THREE.Vector3(0, 0, 1);
+const UP = new THREE.Vector3(0, 1, 0);
+
+function meshArea(g: THREE.BufferGeometry): number {
+  const pos = g.getAttribute('position');
+  const idx = g.getIndex();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const tris = idx ? idx.count / 3 : pos.count / 3;
+  let sum = 0;
+  for (let i = 0; i < tris; i++) {
+    const [i0, i1, i2] = idx ? [idx.getX(i * 3), idx.getX(i * 3 + 1), idx.getX(i * 3 + 2)] : [i * 3, i * 3 + 1, i * 3 + 2];
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    sum += b.sub(a).cross(c.sub(a)).length() / 2;
+  }
+  return sum;
+}
 
 /** Where each copy sits (before random jitter, waves and per-copy steps): pure layout, exported for tests. */
 export function arrayLayout(p: ParamValues): CopyPose[] {
@@ -104,6 +122,9 @@ export class ArrayRuntime implements ObjectRuntime {
   private leafKey = '';
   private euler = new THREE.Euler();
   private q = new THREE.Quaternion();
+  /** Object surface layout: the object the copies are spread over (set by the engine) */
+  surface: THREE.Object3D | null = null;
+  private surfaceSamples: { key: string; pts: { mesh: THREE.Mesh; p: THREE.Vector3; n: THREE.Vector3 }[] } | null = null;
   /** fields wired into the Array (set by the engine before update) */
   fields: Field[] = [];
   private eff = newEffect();
@@ -139,7 +160,7 @@ export class ArrayRuntime implements ObjectRuntime {
     }
 
     this.fieldSpace = null;
-    const layout = arrayLayout(p);
+    const layout = Math.round(f1(p, 'mode', 1)) === ARRAY_MODE.surface ? this.surfaceLayout(p) : arrayLayout(p);
     this.ensureCopies(layout.length);
 
     const seed = Math.round(f1(p, 'seed', 1));
@@ -185,6 +206,53 @@ export class ArrayRuntime implements ObjectRuntime {
       this.tints.set(c, tint);
       this.syncCopy(c);
     }
+  }
+
+  /**
+   * Object surface: `count` points spread evenly (by area) over the surface object's meshes, from the seed, so they
+   * are the same every time. They follow the object as it moves; copies stand along the surface normal.
+   */
+  private surfaceLayout(p: ParamValues): CopyPose[] {
+    const src = this.surface;
+    if (!src) return [];
+    const n = Math.max(1, Math.min(MAX_ARRAY_COPIES, Math.round(f1(p, 'count', 8))));
+    const seed = Math.round(f1(p, 'seed', 1));
+    src.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    src.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry?.getAttribute('position')) meshes.push(m);
+    });
+    const key = `${n}|${seed}|${meshes.map((m) => m.geometry.uuid).join(',')}`;
+    if (this.surfaceSamples?.key !== key) {
+      // split the copies between meshes by their area, then sample each mesh with a seeded random
+      const area = meshes.map((m) => meshArea(m.geometry));
+      const total = area.reduce((a, b) => a + b, 0) || 1;
+      const pts: { mesh: THREE.Mesh; p: THREE.Vector3; n: THREE.Vector3 }[] = [];
+      let k = 0;
+      meshes.forEach((m, mi) => {
+        const share = mi === meshes.length - 1 ? n - pts.length : Math.round((n * area[mi]) / total);
+        if (share <= 0) return;
+        const sampler = new MeshSurfaceSampler(new THREE.Mesh(m.geometry));
+        (sampler as unknown as { setRandomGenerator(f: () => number): void }).setRandomGenerator(() => hash01(k++, 90, seed));
+        sampler.build();
+        for (let i = 0; i < share; i++) {
+          const pos = new THREE.Vector3(), nor = new THREE.Vector3();
+          sampler.sample(pos, nor);
+          pts.push({ mesh: m, p: pos, n: nor });
+        }
+      });
+      this.surfaceSamples = { key, pts };
+    }
+    const faceOut = f1(p, 'faceOut', 1) >= 0.5;
+    const nm = new THREE.Matrix3();
+    let last: THREE.Mesh | null = null;
+    return this.surfaceSamples.pts.map(({ mesh, p: lp, n: ln }) => {
+      if (mesh !== last) (nm.getNormalMatrix(mesh.matrixWorld), (last = mesh));
+      const pos = lp.clone().applyMatrix4(mesh.matrixWorld);
+      const q = faceOut ? new THREE.Quaternion().setFromUnitVectors(UP, ln.clone().applyMatrix3(nm).normalize()) : new THREE.Quaternion();
+      return { position: pos, quaternion: q, scale: 1 };
+    });
   }
 
   /** Move, turn, scale and tint one copy by the fields at its world position. Returns its tint (null = none). */

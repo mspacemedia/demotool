@@ -148,6 +148,15 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:light', '3D', 'Light', 'Directional, point, spot, ambient or hemisphere', '☀', NODE_ICON.d3);
   node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
   node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
+  node('type:spline', '3D', 'Spline', 'A path through points: for Sweep, Lathe and camera flights, or drawn as a glowing line', '∿', NODE_ICON.d3);
+  node('type:sweep', '3D', 'Sweep', 'A tube, ribbon or bar along a spline: twist, taper, grow it along the path', '⌇', NODE_ICON.d3);
+  node('type:lathe', '3D', 'Lathe', 'Vases, bowls and goblets: an outline turned around an axis', '⚱', NODE_ICON.d3);
+  node('type:terrain', '3D', 'Terrain', 'Landscape from noise, a height image or the music (audio waterfall); scrolls for endless flights', '⛰', NODE_ICON.d3);
+  node('type:trail', '3D', 'Trail', "A tube or ribbon following an object's path through the last seconds", '〰', NODE_ICON.d3);
+  node('type:morph', '3D', 'Morph', "Blend one object's shape into another's", '⇋', NODE_ICON.d3);
+  node('type:metaballs', '3D', 'Metaballs', 'Blobs that melt into each other and swell on the bass', '◍', NODE_ICON.d3);
+  node('type:fracture', '3D', 'Fracture', 'Cut an object into pieces that fly apart or shatter with physics', '✸', NODE_ICON.d3);
+  node('type:cloth', '3D', 'Cloth', 'A sheet that hangs, blows in the wind and drapes over a ball or the floor', '⚑', NODE_ICON.d3);
   node('type:field', '3D', 'Field', 'A shape that moves, turns, scales or colours Array copies and particles inside it, or pushes them (wire it into their fields input)', '◌', NODE_ICON.d3);
   // signals: control values that drive params (pick them in a param's ∿ modulator: Signal node)
   node('type:sigBand', 'Signals', 'Frequency band', 'Level of any Hz range of the music, with release', '▁▃▇', NODE_ICON.signal);

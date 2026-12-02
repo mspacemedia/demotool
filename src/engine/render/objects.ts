@@ -45,7 +45,7 @@ function subdivided(src: THREE.BufferGeometry, detail: number, smooth: number, r
   return g;
 }
 
-function applyTransform(o: THREE.Object3D, p: ParamValues) {
+export function applyTransform(o: THREE.Object3D, p: ParamValues) {
   o.position.fromArray(v3(p, 'position'));
   const r = v3(p, 'rotation');
   o.rotation.set(r[0] * DEG, r[1] * DEG, r[2] * DEG);
@@ -55,7 +55,7 @@ function applyTransform(o: THREE.Object3D, p: ParamValues) {
   o.visible = f1(p, 'visible', 1) >= 0.5;
 }
 
-function applyStandardMaterial(m: THREE.MeshStandardMaterial, p: ParamValues) {
+export function applyStandardMaterial(m: THREE.MeshStandardMaterial, p: ParamValues) {
   m.color.fromArray(v3(p, 'color', [0.8, 0.8, 0.8]));
   m.metalness = f1(p, 'metalness', 0.5);
   m.roughness = f1(p, 'roughness', 0.5);
@@ -101,7 +101,7 @@ function edgesFor(geo: THREE.BufferGeometry, angle: number): THREE.EdgesGeometry
 }
 
 /** Per-node materials for the outline styles; deform applies to lines and fill too. */
-class StyleKit {
+export class StyleKit {
   lineMat = new THREE.LineBasicMaterial();
   fillMat = new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   /** draws nothing: the see-through outline style hides the faces entirely */
@@ -502,17 +502,47 @@ export class LightRuntime implements ObjectRuntime {
 
 // ---------- camera ----------
 
+/** A path the camera can follow (a Spline node's curve). */
+interface CurveLike {
+  curve: THREE.Curve<THREE.Vector3>;
+  closed: boolean;
+}
+
 export class CameraRuntime {
   camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
 
-  update(p: ParamValues, ctx: FrameCtx, aspect: number): THREE.PerspectiveCamera {
+  update(p: ParamValues, ctx: FrameCtx, aspect: number, paths?: { path: CurveLike | null; target: CurveLike | null }): THREE.PerspectiveCamera {
     const cam = this.camera;
-    const pos = v3(p, 'position', [0, 1, 5]);
+    let pos = v3(p, 'position', [0, 1, 5]);
+    let tg = v3(p, 'target');
+    const path = paths?.path?.curve;
+    const progress = THREE.MathUtils.clamp(f1(p, 'progress'), 0, 1);
+    const ahead = f1(p, 'lookAhead', 0.02);
+    if (path) {
+      // fly along the path; "path offset" is right / up / forward relative to the direction of travel
+      const at = path.getPointAt(progress);
+      const fwd = path.getTangentAt(progress).normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+      if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+      right.normalize();
+      const up = new THREE.Vector3().crossVectors(right, fwd);
+      const o = v3(p, 'pathOffset', [0, 0, 0]);
+      at.addScaledVector(right, o[0]).addScaledVector(up, o[1]).addScaledVector(fwd, o[2]);
+      pos = at.toArray();
+      if (!paths?.target && ahead > 0) {
+        const closed = paths!.path!.closed;
+        const u = closed ? (progress + ahead) % 1 : Math.min(1, progress + ahead);
+        const look = u > progress || closed ? path.getPointAt(u) : at.clone().add(fwd);
+        look.addScaledVector(right, o[0]).addScaledVector(up, o[1]);
+        tg = look.toArray();
+      }
+    }
+    const tpath = paths?.target?.curve;
+    if (tpath) tg = tpath.getPointAt(THREE.MathUtils.clamp(progress + (path ? ahead : 0), 0, 1)).toArray();
     const shake = f1(p, 'shake');
     const sp = f1(p, 'shakeSpeed', 3);
     const n = (k: number) => Math.sin(ctx.t * sp * (1 + k * 0.37) + k * 1.7) * 0.6 + Math.sin(ctx.t * sp * (2.13 + k * 0.21) + k) * 0.4;
     cam.position.set(pos[0] + n(1) * shake * 0.3, pos[1] + n(2) * shake * 0.3, pos[2] + n(3) * shake * 0.3);
-    const tg = v3(p, 'target');
     cam.up.set(0, 1, 0);
     cam.lookAt(tg[0] + n(4) * shake * 0.2, tg[1] + n(5) * shake * 0.2, tg[2]);
     cam.rotateZ(f1(p, 'roll') * DEG);

@@ -96,3 +96,15 @@ describe('shadertoy compatibility', () => {
       expect(src).toContain(s);
   });
 });
+
+describe('deformable nodes', () => {
+  it("node params never share a name with the default deform's uniforms", async () => {
+    const { DEFORMABLE, NODE_TYPES } = await import('./graph');
+    const { parseUniforms } = await import('../shaders/glsl');
+    const uniforms = new Set(parseUniforms(DEFAULT_DEFORM).map((u) => u.name));
+    for (const type of DEFORMABLE) {
+      const clash = NODE_TYPES[type].params.map((p) => p.name).filter((n) => uniforms.has(n));
+      expect(clash, type).toEqual([]);
+    }
+  });
+});
