@@ -22,7 +22,50 @@ export const BUILTIN_UNIFORMS: Record<string, string> = {
   iChannel2: 'sampler2D',
   iChannel3: 'sampler2D',
   iChannelResolution: 'vec3[4]',
+  uHistory: 'sampler2DArray', // past frames of iChannel0, 60 a second (when the code uses it): read with historyAt()
+  uHistoryHead: 'int', // layer holding the newest frame
+  uHistoryCount: 'int', // frames kept
+  uSimDisplay: 'int', // 1 while a #pragma simulate shader draws its mainDisplay()
 };
+
+/** historyAt(uv, framesAgo): a past frame of iChannel0 (0 = now, 1 = 1/60 s ago…), blended between frames. */
+// layer arithmetic in ints: float mod(3.0, 3.0) can come out as 3.0 on some GPUs (3/3 just under 1)
+const HISTORY_HELPER = `vec4 historyAt(vec2 uv, float framesAgo) {
+  int n = max(uHistoryCount, 1);
+  float k = clamp(framesAgo, 0.0, float(n - 1));
+  int k0 = int(floor(k));
+  int k1 = min(k0 + 1, n - 1);
+  vec4 a = texture(uHistory, vec3(uv, float((uHistoryHead - k0 + n) % n)));
+  vec4 b = texture(uHistory, vec3(uv, float((uHistoryHead - k1 + n) % n)));
+  return mix(a, b, k - float(k0));
+}`;
+
+export interface ShaderPragmas {
+  /** `#pragma simulate rate(240) scale(0.5)`: stepped from the clip start at a fixed rate, seek-safe; scale = rows as a fraction of 1080 */
+  simulate?: { rate: number; scale: number };
+  /** set when the code reads uHistory / historyAt; `#pragma history frames(60) scale(0.5)` sizes it */
+  history?: { frames: number; scale: number };
+  /** the code has a mainDisplay() that draws the simulation state for output */
+  display: boolean;
+}
+
+const PRAGMA_LINE = /^\s*#pragma\s+(simulate|history)\b(.*)$/gm;
+
+export function shaderPragmas(code: string): ShaderPragmas {
+  const out: ShaderPragmas = { display: /\bmainDisplay\s*\(/.test(code) };
+  const num = (args: string, key: string, def: number, lo: number, hi: number) => {
+    const m = new RegExp(`\\b${key}\\s*\\(\\s*([\\d.]+)\\s*\\)`).exec(args);
+    const v = m ? parseFloat(m[1]) : def;
+    return Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : def));
+  };
+  let hist = '';
+  for (const m of code.matchAll(PRAGMA_LINE)) {
+    if (m[1] === 'simulate') out.simulate = { rate: Math.round(num(m[2], 'rate', 60, 1, 2400)), scale: num(m[2], 'scale', 1, 0.05, 1) };
+    else hist = m[2];
+  }
+  if (/\b(uHistory|historyAt)\b/.test(code.replace(/\/\/.*$/gm, ''))) out.history = { frames: Math.round(num(hist, 'frames', 32, 2, 120)), scale: num(hist, 'scale', 0.5, 0.1, 1) };
+  return out;
+}
 
 /** Shadertoy names, so shaders pasted from shadertoy.com run unchanged. iTime is clip-local (scaled by the time speed param). */
 const SHADERTOY_DEFINES = `#define iTime uShaderTime
@@ -238,11 +281,15 @@ export function uniformDecls(uniforms: Record<string, string>): string {
 
 /** Wrap a `mainImage(out vec4, in vec2)` user shader into a full GLSL ES 3.0 fragment shader. */
 export function buildFragment(userCode: string): BuiltShader {
+  // a simulation's mainDisplay() draws its state for output (uSimDisplay = 1); mainImage() is the step
+  const call = /\bmainDisplay\s*\(/.test(userCode) ? 'if (uSimDisplay == 1) mainDisplay(c, gl_FragCoord.xy); else mainImage(c, gl_FragCoord.xy);' : 'mainImage(c, gl_FragCoord.xy);';
   return assemble(
-    ['#version 300 es', 'precision highp float;', 'precision highp int;', uniformDecls(BUILTIN_UNIFORMS), SHADERTOY_DEFINES, 'out vec4 dt_FragColor;'].join('\n'),
-    userCode,
+    ['#version 300 es', 'precision highp float;', 'precision highp int;', 'precision highp sampler2DArray;', uniformDecls(BUILTIN_UNIFORMS), SHADERTOY_DEFINES, HISTORY_HELPER, 'out vec4 dt_FragColor;'].join('\n'),
+    // our pragmas are for the engine, not the GLSL compiler (blanked, so line numbers stay)
+    userCode.replace(PRAGMA_LINE, ''),
     // alpha is forced to 1 like on Shadertoy (pasted shaders often write junk alpha); #define KEEP_ALPHA passes it on
-    '#ifdef KEEP_ALPHA\nvoid main() { vec4 c = vec4(0.0, 0.0, 0.0, 1.0); mainImage(c, gl_FragCoord.xy); dt_FragColor = c; }\n#else\nvoid main() { vec4 c = vec4(0.0, 0.0, 0.0, 1.0); mainImage(c, gl_FragCoord.xy); dt_FragColor = vec4(c.rgb, 1.0); }\n#endif',
+    // a simulation's state uses all four channels
+    `${/^\s*#pragma\s+simulate\b/m.test(userCode) ? '#define KEEP_ALPHA\n' : ''}#ifdef KEEP_ALPHA\nvoid main() { vec4 c = vec4(0.0, 0.0, 0.0, 1.0); ${call} dt_FragColor = c; }\n#else\nvoid main() { vec4 c = vec4(0.0, 0.0, 0.0, 1.0); ${call} dt_FragColor = vec4(c.rgb, 1.0); }\n#endif`,
   );
 }
 

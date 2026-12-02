@@ -8,6 +8,8 @@ import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, ty
 import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
 import { PixelSort } from './render/pixelsort';
+import { FrameHistory, SimState } from './render/simulation';
+import { shaderPragmas, type ShaderPragmas } from './shaders/glsl';
 import { Bloom, createTonemapMaterial, FullscreenPass, makeTarget, MipCopy, PingPong } from './render/passes';
 import { ImageNodeRuntime } from './render/image';
 import { ArrayRuntime } from './render/array';
@@ -67,6 +69,19 @@ interface ShaderRuntime {
   modTime: number;
   /** mipmapped copies of wired inputs, made when the code reads channels with textureLod */
   mips: (MipCopy | undefined)[];
+  /** last output (a simulation without mainDisplay outputs its state) */
+  out?: THREE.Texture;
+  pragmaCode?: string;
+  pragmas?: ShaderPragmas;
+  sim?: SimState;
+  simSig?: string;
+  simSigNode?: GraphNode;
+  simSigAuto?: unknown;
+  simSigMods?: unknown;
+  hist?: FrameHistory;
+  histHead?: number;
+  histG?: number;
+  histProject?: Project | null;
 }
 interface Render3DRuntime {
   kind: 'render3d';
@@ -145,6 +160,8 @@ export class Engine {
   lastFrame: FrameInfo = { t: 0, beat: 0, fft: [0, 0, 0, 0], sceneId: null, hitAge: Infinity };
   /** detected hit times of the soundtrack (seconds), for uHit and the Hits modulator */
   private hits: number[] | null = null;
+  /** rendering VJ mode (live time and audio) rather than the timeline */
+  private live = false;
   setHits(times: number[] | null): void {
     if (times !== this.hits) this.syncGen++;
     this.hits = times;
@@ -326,6 +343,8 @@ export class Engine {
     if (rt.kind === 'shader') {
       rt.prog.dispose();
       rt.mips.forEach((m) => m?.dispose());
+      rt.sim?.dispose();
+      rt.hist?.dispose();
     }
     if (rt.kind === 'render3d') {
       rt.msaa.dispose();
@@ -349,7 +368,8 @@ export class Engine {
   }
 
   private lastOutput(nodeId: string): THREE.Texture | null {
-    return this.imageRuntimes.get(nodeId)?.pp.read.texture ?? null;
+    const rt = this.imageRuntimes.get(nodeId);
+    return (rt?.kind === 'shader' ? rt.out : undefined) ?? rt?.pp.read.texture ?? null;
   }
 
   // ---------- textures for channels ----------
@@ -455,7 +475,7 @@ export class Engine {
       }
       const b = bindings[i];
       chTex.push(
-        b.kind === 'prev' ? rt.pp.read.texture : b.kind === 'audio' ? this.audioTexture(ctx.t) : b.kind === 'image' ? this.imageTexture(b) : b.kind === 'scene' ? this.evalSceneOutput(b.sceneId, ctx) : null,
+        b.kind === 'prev' ? (rt.sim?.read ?? rt.pp.read).texture : b.kind === 'audio' ? this.audioTexture(ctx.t) : b.kind === 'image' ? this.imageTexture(b) : b.kind === 'scene' ? this.evalSceneOutput(b.sceneId, ctx) : null,
       );
     }
     const u = mat.uniforms;
@@ -465,6 +485,205 @@ export class Engine {
       const img = tex?.image as { width?: number; height?: number } | undefined;
       res[i].set(img?.width ?? this.width, img?.height ?? this.height, 1);
     });
+    const pr = this.pragmasOf(rt, node);
+    if (pr.history) this.bindHistory(rt, pr.history, ctx, chTex[0], !!inputEdges(scene.graph, node.id, 'iChannel0')[0]);
+    if (pr.simulate) return this.runSimulation(rt, scene, node, ctx, pr.simulate, pr.display);
+    this.setFrameUniforms(rt, scene, node, ctx);
+    this.pass.render(this.renderer, mat, rt.pp.write);
+    rt.pp.swap();
+    rt.out = rt.pp.read.texture;
+    return rt.out;
+  }
+
+  private pragmasOf(rt: ShaderRuntime, node: GraphNode): ShaderPragmas {
+    const code = String(node.data.code ?? '');
+    if (rt.pragmaCode !== code) {
+      rt.pragmaCode = code;
+      rt.pragmas = shaderPragmas(code);
+    }
+    return rt.pragmas!;
+  }
+
+  /** Clip-relative frame context at another local time (simulation steps, history frames). */
+  private ctxAtLocal(ctx: FrameCtx, local: number): FrameCtx {
+    const t = ctx.t - ctx.local + local;
+    const keyT = ctx.keyT !== undefined ? ctx.keyT - ctx.local + local : undefined;
+    // live (VJ): there is no song to look ahead or back in
+    if (this.live || !this.project) return { ...ctx, t, local, keyT };
+    const p = this.project;
+    return { t, local, keyT, beat: beatAt(t, p.bpm, p.beatOffset), fft: fftBands(this.audio, t), hitAge: this.hits ? ageOf(this.hits, t) : Infinity, trackerAge: this.trackerAt(t) };
+  }
+
+  private historyFor(rt: ShaderRuntime, cfg: { frames: number; scale: number }): FrameHistory {
+    const w = Math.max(1, Math.round(this.width * cfg.scale));
+    const h = Math.max(1, Math.round(this.height * cfg.scale));
+    if (!rt.hist || rt.hist.width !== w || rt.hist.height !== h || rt.hist.count !== cfg.frames) {
+      rt.hist?.dispose();
+      rt.hist = new FrameHistory(w, h, cfg.frames);
+    }
+    return rt.hist;
+  }
+
+  /** The frame on the history grid that the current moment counts as (60 a second, clip time). */
+  private historyFrame(local: number): number {
+    return Math.max(0, Math.round(local * FrameHistory.FPS));
+  }
+
+  private bindHistory(rt: ShaderRuntime, cfg: { frames: number; scale: number }, ctx: FrameCtx, input: THREE.Texture | null, wired: boolean): void {
+    const hist = this.historyFor(rt, cfg);
+    const g = this.historyFrame(ctx.local);
+    // this frame stands for its grid frame; anything still missing (a scene shown through another one, VJ mode)
+    // gets this frame too rather than staying empty
+    for (let f = Math.max(0, g - hist.count + 1); f <= g; f++) if (!hist.has(f)) hist.record(this.renderer, wired ? input : null, f);
+    rt.histHead = hist.layer(g);
+    const u = rt.prog.material!.uniforms;
+    u.uHistory.value = hist.target.texture;
+    u.uHistoryCount.value = hist.count;
+    u.uHistoryHead.value = rt.histHead;
+  }
+
+  /**
+   * Before a frame: render the past frames that history shaders need and don't have yet (after a jump, or every
+   * other frame when exporting at 30 fps), each at its exact time, so history looks the same however frames are
+   * drawn. Runs outside the frame's own evaluation, so nothing cached for this frame is disturbed.
+   */
+  private prefillHistories(scene: Scene, ctx: FrameCtx): void {
+    let did = false;
+    for (const node of scene.graph.nodes) {
+      if (node.type !== 'shader' || !/\b(uHistory|historyAt)\b/.test(String(node.data.code ?? ''))) continue;
+      const rt = this.compileShader(node);
+      const pr = this.pragmasOf(rt, node);
+      if (!pr.history || !inputEdges(scene.graph, node.id, 'iChannel0')[0]) continue;
+      const hist = this.historyFor(rt, pr.history);
+      const g = this.historyFrame(ctx.local);
+      // an edit while paused changes what the past frames look like: draw them again
+      if (this.project !== rt.histProject && g === rt.histG) hist.forget();
+      rt.histProject = this.project;
+      rt.histG = g;
+      for (let f = Math.max(0, g - hist.count + 1); f < g; f++) {
+        if (hist.has(f)) continue;
+        this.memo.clear();
+        this.evaluating.clear();
+        // a loop back into this node returns its last output
+        this.evaluating.add(node.id);
+        const tex = this.inputImage(scene, node.id, 'iChannel0', this.ctxAtLocal(ctx, f / FrameHistory.FPS));
+        hist.record(this.renderer, tex, f);
+        did = true;
+      }
+    }
+    if (did) {
+      this.memo.clear();
+      this.evaluating.clear();
+      this.frameParams.clear();
+      this.frameObjects.clear();
+      this.frameCameras.clear();
+      this.lastCamera = this.lastSceneCamera = null;
+    }
+  }
+
+  private simSignature(rt: ShaderRuntime, scene: Scene, node: GraphNode): string {
+    const p = this.project!;
+    if (rt.simSigNode === node && rt.simSigAuto === p.automation && rt.simSigMods === p.modulators && rt.simSig) return rt.simSig;
+    const parts: unknown[] = [node.data.code ?? '', node.data.channels ?? null, p.bpm, p.beatOffset];
+    for (const name of Object.keys(node.params).sort()) {
+      const v = node.params[name];
+      parts.push(name, v);
+      v.forEach((_, c) => {
+        const path = paramPath(scene.id, node.id, name, c);
+        parts.push(p.automation[path] ?? null, p.modulators?.[path] ?? null);
+      });
+    }
+    rt.simSig = JSON.stringify(parts);
+    rt.simSigNode = node;
+    rt.simSigAuto = p.automation;
+    rt.simSigMods = p.modulators;
+    return rt.simSig;
+  }
+
+  /**
+   * A `#pragma simulate` shader: mainImage() is one step of a simulation that starts from black at the clip start
+   * and runs at a fixed rate, reading its previous state from uPrev. Jumps restore a snapshot and step on, so the
+   * state depends only on the time. Inputs wired into its channels are this frame's (also during catch-up steps).
+   */
+  private runSimulation(rt: ShaderRuntime, scene: Scene, node: GraphNode, ctx: FrameCtx, cfg: { rate: number; scale: number }, display: boolean): THREE.Texture {
+    const r = this.renderer;
+    const mat = rt.prog.material!;
+    const u = mat.uniforms;
+    // fixed rows (a fraction of 1080) whatever the output size: the preview and a 4K export simulate the same thing
+    const sh = Math.max(8, Math.round(1080 * cfg.scale));
+    const sw = Math.max(8, Math.round((sh * this.width) / Math.max(1, this.height)));
+    if (!rt.sim || rt.sim.width !== sw || rt.sim.height !== sh || rt.sim.rate !== cfg.rate) {
+      rt.sim?.dispose();
+      rt.sim = new SimState(sw, sh, cfg.rate);
+      rt.sim.reset(r);
+    }
+    const sim = rt.sim;
+    const sig = this.simSignature(rt, scene, node);
+    if (sig !== sim.signature) {
+      sim.reset(r);
+      sim.signature = sig;
+    }
+    const target = Math.max(0, Math.floor(ctx.local * cfg.rate + 1e-6));
+    if (this.live) {
+      if (target < sim.step) sim.reset(r);
+      // live: never stall catching up; carry on from where it is
+      else if (target - sim.step > cfg.rate) sim.step = target - cfg.rate;
+    } else {
+      const st = sim.plan.start(sim.step, target);
+      if (st.from !== sim.step) {
+        if (st.restore) sim.restore(r, this.pass, st.from);
+        else sim.reset(r);
+      }
+    }
+    u.uSimDisplay.value = 0;
+    for (let s = sim.step + 1; s <= target; s++) {
+      const local = s / cfg.rate;
+      const sc = this.ctxAtLocal(ctx, local);
+      const params = this.params(scene, node, sc);
+      u.uTime.value = sc.t;
+      u.uLocalTime.value = local;
+      u.uBeat.value = sc.beat;
+      (u.uResolution.value as THREE.Vector2).set(sw, sh);
+      (u.uFFT.value as THREE.Vector4).fromArray(sc.fft);
+      u.uPrev.value = sim.read.texture;
+      if (rt.prog.usesStereo) u.uStereo.value = this.stereoTexture(sc.t);
+      u.uTimeDelta.value = 1 / cfg.rate;
+      u.uShaderTime.value = local * (params.timeSpeed?.[0] ?? 1) + (params.timeOffset?.[0] ?? 0);
+      u.uFrame.value = s;
+      const mouseMode = Math.round(params.mouseMode?.[0] ?? 0);
+      (u.uMouse.value as THREE.Vector4).fromArray(mouseMode === 1 ? animatedMouse(params.mouse ?? [0.5, 0.5], (params.mouseDown?.[0] ?? 1) > 0.5, sw, sh) : mouseMode === 2 ? [0, 0, 0, 0] : this.mouse);
+      u.uHit.value = hitPulse(sc.hitAge ?? Infinity);
+      // history follows the steps: frame 0 of the history is the step's own moment, when it is still kept
+      if (rt.hist) {
+        const f = this.historyFrame(local);
+        u.uHistoryHead.value = rt.hist.has(f) ? rt.hist.layer(f) : rt.histHead;
+      }
+      for (const decl of rt.prog.decls) rt.prog.setParam(decl.name, params[decl.name] ?? decl.default);
+      this.pass.render(r, mat, sim.write);
+      sim.swap();
+      sim.step = s;
+      sim.afterStep(r, this.pass);
+    }
+    if (rt.hist) u.uHistoryHead.value = rt.histHead;
+    if (!display) {
+      this.params(scene, node, ctx); // the Inspector shows this moment's values
+      rt.out = sim.read.texture;
+      return rt.out;
+    }
+    this.setFrameUniforms(rt, scene, node, ctx);
+    u.uPrev.value = sim.read.texture;
+    u.uFrame.value = sim.step;
+    u.uSimDisplay.value = 1;
+    this.pass.render(r, mat, rt.pp.write);
+    u.uSimDisplay.value = 0;
+    rt.pp.swap();
+    rt.out = rt.pp.read.texture;
+    return rt.out;
+  }
+
+  /** Uniforms of a shader for one frame (time, music, mouse, params). */
+  private setFrameUniforms(rt: ShaderRuntime, scene: Scene, node: GraphNode, ctx: FrameCtx): void {
+    const u = rt.prog.material!.uniforms;
     const params = this.params(scene, node, ctx);
     u.uTime.value = ctx.t;
     u.uLocalTime.value = ctx.local;
@@ -494,9 +713,6 @@ export class Engine {
     u.uSampleRate.value = this.audio?.sampleRate ?? 44100;
     u.uHit.value = hitPulse(ctx.hitAge ?? Infinity);
     for (const decl of rt.prog.decls) rt.prog.setParam(decl.name, params[decl.name] ?? decl.default);
-    this.pass.render(this.renderer, mat, rt.pp.write);
-    rt.pp.swap();
-    return rt.pp.read.texture;
   }
 
   private evalObject(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Object3D | null {
@@ -831,7 +1047,13 @@ export class Engine {
       return info;
     }
     info.sceneId = topScene.id;
-    const topTex = this.evalSceneOutput(topScene.id, { t, local: clipLocalTime(top, t), beat, fft, hitAge, trackerAge });
+    this.live = false;
+    const topCtx: FrameCtx = { t, local: clipLocalTime(top, t), beat, fft, hitAge, trackerAge };
+    this.prefillHistories(topScene, topCtx);
+    const below0 = clips[1];
+    const belowScene = below0 && below0.sceneId !== topScene.id ? project!.scenes.find((s) => s.id === below0.sceneId) : undefined;
+    if (belowScene) this.prefillHistories(belowScene, { t, local: clipLocalTime(below0, t), beat, fft, hitAge, trackerAge });
+    const topTex = this.evalSceneOutput(topScene.id, topCtx);
 
     // transitions: blend the top clip in at its start / out at its end, against the clip below (or black)
     const end = top.start + top.duration;
@@ -867,6 +1089,7 @@ export class Engine {
    * Composes b over a exactly like timeline transitions do.
    */
   renderLive(f: LiveFrame): FrameInfo {
+    this.live = true;
     const info: FrameInfo = { t: f.t, beat: f.beat, fft: f.fft, sceneId: f.b?.sceneId ?? f.a?.sceneId ?? null, hitAge: f.hitAge };
     this.lastFrame = info;
     this.frameParams.clear();

@@ -1,6 +1,7 @@
 import { MORE_FX } from './fx2';
 import { GEN_FX } from './fx3';
 import { POST_FX } from './fx4';
+import { TIME_FX } from './fx5';
 import { isLutFile } from './lut';
 import type { AssetRef } from './project';
 // Post-processing effect library. Each effect is an ordinary shader node (editable GLSL with [expose] params)
@@ -260,7 +261,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
 ];
 
-FX.push(...MORE_FX, ...GEN_FX, ...POST_FX);
+FX.push(...MORE_FX, ...GEN_FX, ...POST_FX, ...TIME_FX);
 
 /** Node data for a new effect node: its code, plus channel bindings some effects want (the LUT effect picks the
  *  project's newest LUT asset for iChannel1). */

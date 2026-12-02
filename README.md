@@ -220,11 +220,12 @@ A deform shader can only move the vertices that exist, so give the object enough
 - **Wires:** to disconnect one, right-click it, double-click it, or hover it and click ×. Drag a wire's end off its port to unplug it, or onto another port to move it.
 
 ## Shader presets
-Forty-five effects, all editable with `[expose]` params:
+Forty-eight effects, all editable with `[expose]` params:
 - **Classic:** plasma, plasma rings with feedback trails, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, vector dot sphere, Truchet tiles, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree, Mandelbrot zoom, neon ribbons.
 - **Backdrop:** Voronoi, checker floor with sky, synthwave mountains, hex pulse grid, spiral galaxy, aurora, clouds, water caustics, volumetric nebula.
 - **3D:** block tunnel, infinite spheres, Kaliset flight, Menger sponge, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.
 - **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope (stereo), spectrum waterfall.
+- **Simulation:** reaction-diffusion (Gray-Scott), Lenia, fluid. They step from black at the clip start, so seeking and export show the same frames as playing.
 
 Pick them from **+ Shader…** (new scene), **Add node** in the Graph, or **Presets…** in the Shader panel (replaces the code; Ctrl+Z undoes). All of these open the library window: preview cards with live previews on hover, tabs, group filters and search.
 
@@ -240,6 +241,7 @@ Add them with **Add effect** (they are applied in order and can be reordered):
 - sine scroller, bloom, RGB split, film grain, vignette, glitch, CRT, colour grade, feedback trails, kaleidoscope, pixelate, mirror
 - retro dither (Bayer, 1-bit or limited palettes), VHS tape, zoom blur, neon edges, halftone, beat strobe/invert, wave displace, duotone, ASCII text mode
 - blur (Gaussian, motion, tilt-shift, lens), sharpen / clarity, film emulation (stocks, halation, gate weave, grain, dust), anamorphic flare, LUT (.cube or PNG), heat haze, pixel sort, painterly (Kuwahara), riso print, grow / shrink (morphology), chroma key
+- time effects that read past frames: slit scan, time displacement, motion blur / echo, optical flow, datamosh
 
 ## Sine scroller
 **Add effect → Sine scroller (text)** draws scrolling text over the scene. The text and font are set in the Inspector.

@@ -38,13 +38,14 @@ const FX_GROUP: Record<string, string> = {
   crt: 'Retro', vhs: 'Retro', dither: 'Retro', halftone: 'Retro', ascii: 'Retro', pixelate: 'Retro',
   blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
   glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion', heathaze: 'Glitch & motion', pixelsort: 'Glitch & motion',
+  slitscan: 'Time', timedisplace: 'Time', echo: 'Time', opticalflow: 'Time', datamosh: 'Time',
   kaleido: 'Geometry', mirror: 'Geometry',
   edges: 'Edges', morphology: 'Edges',
   scroller: 'Text',
   merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -60,7 +61,20 @@ const FX_ICON: Record<string, [string, string]> = {
   scroller: ['〜', '#7ad7ff'],
   lut: ['▦', '#ff9f6a'],
   pixelsort: ['▤', '#ff6ad5'],
+  slitscan: ['⧗', '#7affc8'],
+  timedisplace: ['⧗', '#7affc8'],
+  echo: ['≋', '#7affc8'],
+  opticalflow: ['⇶', '#7affc8'],
+  datamosh: ['▚', '#ff6ad5'],
 };
+/** Simulation presets need many steps from black, so a still preview can't show them: icons instead. */
+const SIM_ICON: Record<string, [string, string]> = {
+  reactiondiffusion: ['❋', '#6ad0ff'],
+  lenia: ['✺', '#ffd27a'],
+  fluid: ['≈', '#a86aff'],
+};
+/** Effects that read past frames or keep state get an icon (the previews draw one frame without history). */
+const needsIcon = (code: string) => /(uHistory|historyAt)|#pragmas+simulate/.test(code);
 
 /** First descriptive comment line of a shader, without boilerplate. */
 export function describeCode(code: string): string {
@@ -90,7 +104,14 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   // scenes / generators
   items.push({ id: 'preset:', tab: 'scenes', group: 'Start', label: 'Blank shader', description: 'An empty Shadertoy-style shader to write your own', preview: { kind: 'icon', glyph: '{ }', color: '#9aa0b4' } });
   for (const p of SHADER_PRESETS)
-    items.push({ id: `preset:${p.key}`, tab: 'scenes', group: p.category, label: p.label, description: describeCode(p.code), preview: { kind: 'shader', code: p.code, channels: p.channels } });
+    items.push({
+      id: `preset:${p.key}`,
+      tab: 'scenes',
+      group: p.category,
+      label: p.label,
+      description: describeCode(p.code),
+      preview: needsIcon(p.code) ? { kind: 'icon', glyph: (SIM_ICON[p.key] ?? ['∿'])[0], color: (SIM_ICON[p.key] ?? ['', '#6ad0ff'])[1] } : { kind: 'shader', code: p.code, channels: p.channels },
+    });
   // effects
   for (const f of FX) {
     const [label, paren] = splitLabel(f.label);
@@ -101,7 +122,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
       group: FX_GROUP[f.key] ?? 'Other',
       label,
       description: FX_DESC[f.key] ?? (paren || (f.code ? describeCode(f.code) : '')),
-      preview: f.code && !FX_ICON[f.key] ? { kind: 'fx', code: f.code } : { kind: 'icon', glyph: icon[0], color: icon[1] },
+      preview: f.code && !FX_ICON[f.key] && !needsIcon(f.code) ? { kind: 'fx', code: f.code } : { kind: 'icon', glyph: icon[0], color: icon[1] },
     });
   }
   // node types

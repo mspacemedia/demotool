@@ -64,7 +64,8 @@ Supported types are `float`, `int`, `vec2`, `vec3` and `vec4`.
 | `uResolution` | Output size in pixels (vec2) |
 | `uFFT` | vec4 of music levels 0–1: x bass, y low-mid, z high-mid, w treble |
 | `uHit` | 1 at each detected kick ([hit](09-music-and-beats.md#hits)), decaying to 0 |
-| `uPrev` | This scene's previous frame (for feedback) |
+| `uPrev` | This scene's previous frame (for feedback). In a [simulation](#simulations), the state after the previous step |
+| `historyAt(uv, framesAgo)` | A past frame of the input on iChannel0 (a function, see [Frame history](#frame-history)) |
 | `uStereo` | Stereo waveform texture, 512×2: `texture(uStereo, vec2(x, 0.25)).x` is the left channel, `0.75` the right (0.5 = silence). A mono track gives the same signal on both rows |
 
 Handy expressions:
@@ -76,6 +77,19 @@ float kick      = uHit;                              // only on real kicks
 ```
 
 Includes with ready-made functions: `#include "common"`, `#include "noise"`, `#include "sdf"`.
+
+## Simulations
+Put `#pragma simulate rate(N) scale(S)` in a shader and it becomes a simulation: `mainImage` is one step, which reads the previous state from `uPrev` and writes the new one.
+- The state starts black at the clip start and steps **N times a second of clip time** (default 60), whatever the frame rate. Playing runs the new steps; a jump restores the nearest kept snapshot and steps on from there. The editor, the HTML player and video export therefore all show the same picture.
+- The state is stored as 32-bit floats, all four channels (alpha is kept, so it can hold a fourth value). It is `round(1080 × S)` rows tall whatever the output size (default **S** 1), with the width following the aspect ratio.
+- Add `void mainDisplay(out vec4 fragColor, in vec2 fragCoord)` to turn the state into the picture you see. It reads the state from `uPrev`. Without it, the state is shown as it is.
+- `iFrame` is the step number (0 on the first step), and `iTime` the clip time of that step.
+- Changing the code, a control, its keyframes or a modulator starts the simulation again from black. Steps are cheap but not free: a 1080p state at rate 900 runs 15 steps per frame.
+
+## Frame history
+An effect that calls `historyAt(uv, framesAgo)` (or reads `uHistory` itself) gets the past frames of its iChannel0 input. `framesAgo` counts 60ths of a second of clip time, with fractions blending between two frames, and 0 is the current frame.
+- `#pragma history frames(N) scale(S)` sets how many frames are kept (2–120, default 32) and their size relative to the output (default 0.5).
+- After a jump the missing past frames are drawn again at their own times, so seeking and export match playing. In VJ mode, frames that were never drawn are filled with the current one.
 
 ## Shadertoy code
 Single-pass shaders from shadertoy.com paste in unchanged. Paste them into a **Shader** node (the panel says **Fragment**), not into a 3D object's vertex deform. If you paste one into a vertex deform, the editor stops and offers to **put it in a new scene** instead.
@@ -134,12 +148,12 @@ What you get:
 Check the licence of shaders you paste. Many Shadertoy shaders are CC BY-NC-SA, which doesn't allow commercial use.
 
 ## Presets
-Forty-five presets are built in, all with `[expose]` controls:
+Forty-eight presets are built in, all with `[expose]` controls:
 
 - **Classic:** plasma, plasma rings, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, dot sphere, Truchet, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree (L-system), Mandelbrot zoom, neon ribbons.
 - **Backdrop:** Voronoi, checker floor, synthwave mountains, hex grid, spiral galaxy, aurora, clouds, water caustics, volumetric nebula.
 - **3D (raymarched):** block tunnel, infinite spheres, Kaliset flight, **Menger sponge flythrough**, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.
-- **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope, spectrum waterfall. Both have **position** and **size** settings (Placement) to put them anywhere on screen. Outside their box, the alpha is 0, so a Merge layers effect can lay them over another scene.
+- **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope, spectrum waterfall. Spectrum bars and the oscilloscope have **position** and **size** settings (Placement) to put them anywhere on screen. Outside their box, the alpha is 0, so a Merge layers effect can lay them over another scene.
 
 ### Fractals and space
 - **Mandelbulb / Mandelbox:** an orbit camera (orbit speed and angle, height angle, distance, field of view, roll). Lower the **distance** to fly inside. The Mandelbulb's **power** and the Mandelbox's **scale** shape the fractal, and the bass can push both (**bass power**, **bass morph**). Negative Mandelbox scales give the classic box, positive ones the spiky form.
@@ -156,6 +170,12 @@ Forty-five presets are built in, all with `[expose]` controls:
 - **Chladni patterns:** sand gathers on the still lines of a vibrating plate. The bass and mids change the mode (**audio morph**).
 - **Lissajous / XY scope:** plots the left channel against the right (uses `uStereo`), or draws classic a:b figures without music. **Goniometer** rotates the plot 45° (mid/side). **Persistence** adds phosphor afterglow.
 - **Spectrum waterfall:** a scrolling spectrogram. It builds up while the music plays, so after a jump in the timeline the history starts empty.
+
+### Simulations
+These three run a [simulation](#simulations): the picture grows step by step from the clip start, and a jump in the timeline shows exactly what playing would have shown.
+- **Reaction-diffusion:** two chemicals (Gray-Scott) that grow spots, stripes, mazes or coral. **pattern** picks a feed/kill pair; **speed** runs more steps a frame. **seed on hits** drops new seeds on each kick, and **bass feed** lets the bass feed the growth. **relief** lights the pattern like an embossed surface.
+- **Lenia:** smooth artificial life. Cells grow where their neighbourhood (a ring of **radius**) is about **growth centre** full, give or take **growth width**, and fade elsewhere. Small changes to these two decide between dying out, wandering worms and filling the screen. **reseed on hits** drops new life on each kick.
+- **Fluid:** coloured ink in water, stirred by orbiting jets and by bursts on each kick. **jets**, **force**, **swirl** (extra curl in the eddies), **drag** and **fade** shape it, and **kick burst** stirs it on each kick; the ink colour shifts where the water flows fast.
 
 ### Moiré circles
 Two sets of concentric rings, A and B, laid over each other. Every pixel gets one of four colours: on a ring of A, of B, of both, or of neither. The overlap gives the checkered interference look.
