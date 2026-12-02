@@ -319,6 +319,81 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 `,
   },
   {
+    key: 'silhouette',
+    label: 'Silhouette (shape only)',
+    code: `${head}// Keeps only the shape of the input (its alpha: the objects of a Render 3D, a keyed layer; or its brightness)
+// and fills it with one colour, a picture on iChannel1, or white for a mask. Its alpha is the shape, so Merge layers
+// can put it over anything.
+[expose, header("Shape"), options("Alpha (3D objects, keyed layers)", "Brightness"), label("shape from")]
+uniform int source;
+[expose, range(0, 1), default(0.5), tooltip("Where the shape starts")]
+uniform float threshold;
+[expose, range(0, 0.5), default(0.02), tooltip("Soft edge")]
+uniform float softness;
+[expose, range(-20, 20), default(0), unit("px"), tooltip("Grow (+) or shrink (-) the shape, in pixels at 1080p")]
+uniform float grow;
+[expose, toggle, default(0), tooltip("Swap shape and background")]
+uniform float invert;
+[expose, header("Fill"), options("Colour", "Picture on iChannel1", "Original picture (cut out)", "Mask (white on black)"), label("fill with")]
+uniform int fillMode;
+[expose, color, default(1, 0.3, 0.7), label("colour")]
+uniform vec3 fillColour;
+[expose, range(0, 1), default(1), label("fill opacity")]
+uniform float fillOpacity;
+[expose, header("Outline"), range(0, 20), default(0), unit("px"), label("width"), tooltip("A line along the edge, in pixels at 1080p")]
+uniform float outlineWidth;
+[expose, color, default(1, 1, 1), label("colour")]
+uniform vec3 outlineColour;
+[expose, header("Background"), options("Transparent", "Colour", "Original picture"), label("background")]
+uniform int bgMode;
+[expose, color, default(0, 0, 0), label("colour")]
+uniform vec3 bgColour;
+
+float rawShape(vec2 uv) {
+  vec4 c = texture(iChannel0, uv);
+  return source == 0 ? c.a : luma709(c.rgb);
+}
+// grow / shrink: max / min over two rings of 8 taps
+float shapeAt(vec2 uv, float r) {
+  float m = rawShape(uv);
+  if (abs(r) > 0.01) {
+    vec2 px = vec2(abs(r)) / iResolution.xy * iResolution.y / 1080.0;
+    for (int ring = 1; ring <= 2; ring++)
+      for (int i = 0; i < 8; i++) {
+        float a = (float(i) + 0.5 * float(ring)) * 0.785398;
+        float s = rawShape(uv + vec2(cos(a), sin(a)) * px * float(ring) * 0.5);
+        m = r > 0.0 ? max(m, s) : min(m, s);
+      }
+  }
+  return m;
+}
+float maskOf(float m) {
+  float k = smoothstep(threshold - softness - 1e-4, threshold + softness + 1e-4, m);
+  return invert > 0.5 ? 1.0 - k : k;
+}
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  vec2 uv = fragCoord / iResolution.xy;
+  vec4 src = texture(iChannel0, uv);
+  float m = maskOf(shapeAt(uv, grow));
+  if (fillMode == 3) { fragColor = vec4(vec3(m), 1.0); return; }
+  vec3 fill = fillMode == 0 ? fillColour : fillMode == 1 ? texture(iChannel1, uv).rgb : src.rgb;
+  float fa = m * fillOpacity;
+  // outline: the band between the grown shape and the shape
+  float line = 0.0;
+  if (outlineWidth > 0.0) line = clamp(maskOf(shapeAt(uv, grow + outlineWidth)) - m, 0.0, 1.0);
+  vec3 bg = bgMode == 1 ? bgColour : src.rgb;
+  float ba = bgMode == 0 ? 0.0 : 1.0;
+  vec3 col = mix(bg * ba, fill, fa);
+  float a = max(ba, fa);
+  col = mix(col, outlineColour, line);
+  a = max(a, line);
+  // transparent background: colour is premultiplied-free (straight), so un-darken the soft edge
+  if (bgMode == 0 && a > 0.0) col /= a;
+  fragColor = vec4(col, a);
+}
+`,
+  },
+  {
     key: 'brightcontrast',
     label: 'Brightness / contrast',
     code: `${head}// The simple controls: brightness, contrast, saturation, and vibrance (boosts dull colours more than bright ones).

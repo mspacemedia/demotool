@@ -44,7 +44,7 @@ const FX_GROUP: Record<string, string> = {
   kaleido: 'Geometry', mirror: 'Geometry',
   edges: 'Edges', morphology: 'Edges',
   scroller: 'Text',
-  merge: 'Compositing', blendmask: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
+  merge: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
 };
 /** Section order (groups not listed come last). */
 export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Other scenes'];
