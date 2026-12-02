@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, type AnalysisSource } from './audio';
+import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, stereoWave, type AnalysisSource } from './audio';
 import { channelBindings, type ChannelBinding } from './channels';
 import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
 import { resolveParams } from './params';
@@ -115,6 +115,9 @@ export class Engine {
   private black: THREE.DataTexture;
   private audioData = new Uint8Array(AUDIO_TEX_WIDTH * 2);
   private audioTex: THREE.DataTexture;
+  private stereoData = new Uint8Array(AUDIO_TEX_WIDTH * 2).fill(128);
+  private stereoTex: THREE.DataTexture;
+  private stereoFrameT = Number.NaN;
   private envMap: THREE.Texture | null = null;
   private physicsLoading: Promise<void> | null = null;
   private emitSigs = new Map<string, { project: Project; songOffset: number; sync: number; value: string }>();
@@ -184,6 +187,9 @@ export class Engine {
     this.audioTex = new THREE.DataTexture(this.audioData, AUDIO_TEX_WIDTH, 2, THREE.RedFormat, THREE.UnsignedByteType);
     this.audioTex.minFilter = this.audioTex.magFilter = THREE.LinearFilter;
     this.audioTex.needsUpdate = true;
+    this.stereoTex = new THREE.DataTexture(this.stereoData, AUDIO_TEX_WIDTH, 2, THREE.RedFormat, THREE.UnsignedByteType);
+    this.stereoTex.minFilter = this.stereoTex.magFilter = THREE.LinearFilter;
+    this.stereoTex.needsUpdate = true;
     setFontListener(() => {
       for (const rt of this.objectRuntimes.values()) if (rt instanceof TextRuntime) rt.invalidate();
       for (const rt of this.imageRuntimes.values()) if (rt.kind === 'scroller') rt.scroller.invalidate();
@@ -213,6 +219,7 @@ export class Engine {
   setAudio(audio: AnalysisSource | null): void {
     this.audio = audio;
     this.audioFrameT = Number.NaN;
+    this.stereoFrameT = Number.NaN;
   }
 
   /** Provide a decoded image asset: a bitmap, or a float texture for HDR / EXR (null removes it). */
@@ -340,6 +347,15 @@ export class Engine {
 
   // ---------- textures for channels ----------
 
+  private stereoTexture(t: number): THREE.DataTexture {
+    if (t !== this.stereoFrameT) {
+      stereoWave(this.audio, t, this.stereoData);
+      this.stereoTex.needsUpdate = true;
+      this.stereoFrameT = t;
+    }
+    return this.stereoTex;
+  }
+
   private audioTexture(t: number): THREE.DataTexture {
     if (t !== this.audioFrameT) {
       shadertoyAudio(this.audio, t, this.audioData);
@@ -448,6 +464,7 @@ export class Engine {
     (u.uResolution.value as THREE.Vector2).set(this.width, this.height);
     (u.uFFT.value as THREE.Vector4).fromArray(ctx.fft);
     u.uPrev.value = rt.pp.read.texture;
+    u.uStereo.value = rt.prog.usesStereo ? this.stereoTexture(ctx.t) : this.stereoTex;
     const dt = ctx.t - rt.lastT;
     const stepped = dt > 0 && dt < 0.25;
     rt.lastT = ctx.t;
@@ -826,6 +843,11 @@ export class Engine {
     if (f.audioTex && f.audioTex.length >= this.audioData.length) this.audioData.set(f.audioTex.subarray(0, this.audioData.length));
     else (this.audioData.fill(0, 0, AUDIO_TEX_WIDTH), this.audioData.fill(128, AUDIO_TEX_WIDTH));
     this.audioTex.needsUpdate = true;
+    // live: mono wave on both stereo rows
+    this.stereoData.set(this.audioData.subarray(AUDIO_TEX_WIDTH, AUDIO_TEX_WIDTH * 2));
+    this.stereoData.copyWithin(AUDIO_TEX_WIDTH, 0, AUDIO_TEX_WIDTH);
+    this.stereoTex.needsUpdate = true;
+    this.stereoFrameT = f.t;
     this.audioFrameT = f.t;
     const r = this.renderer;
     r.setClearColor(0x000000, 1);

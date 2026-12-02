@@ -4,6 +4,20 @@
 export interface AnalysisSource {
   samples: Float32Array; // mono
   sampleRate: number;
+  /** stereo channels (for uStereo); absent = mono */
+  left?: Float32Array;
+  right?: Float32Array;
+}
+
+/** Analysis source from a decoded buffer: mono downmix plus the first two channels for stereo visuals. */
+export function analysisFrom(buffer: { numberOfChannels: number; length: number; sampleRate: number; getChannelData(c: number): Float32Array }): AnalysisSource {
+  const stereo = buffer.numberOfChannels >= 2;
+  return {
+    samples: downmix(buffer),
+    sampleRate: buffer.sampleRate,
+    left: stereo ? buffer.getChannelData(0) : undefined,
+    right: stereo ? buffer.getChannelData(1) : undefined,
+  };
 }
 
 export const FFT_SIZE = 2048;
@@ -136,6 +150,26 @@ export function shadertoyAudio(src: AnalysisSource | null, t: number, out: Uint8
     const idx = w0 + i;
     const v = idx >= 0 && idx < src.samples.length ? src.samples[idx] : 0;
     out[W + i] = Math.max(0, Math.min(255, Math.round((v * 0.5 + 0.5) * 255)));
+  }
+  return out;
+}
+
+/**
+ * Stereo waveform texture data (512x2, one byte per texel, 128 = silence): row 0 = left, row 1 = right,
+ * 512 samples centred on t. Mono sources write the same signal to both rows.
+ */
+export function stereoWave(src: AnalysisSource | null, t: number, out: Uint8Array): Uint8Array {
+  const W = AUDIO_TEX_WIDTH;
+  if (!src) return out.fill(128, 0, W * 2);
+  const w0 = Math.floor(t * src.sampleRate) - W / 2;
+  const chans = [src.left ?? src.samples, src.right ?? src.samples];
+  for (let c = 0; c < 2; c++) {
+    const d = chans[c];
+    for (let i = 0; i < W; i++) {
+      const idx = w0 + i;
+      const v = idx >= 0 && idx < d.length ? d[idx] : 0;
+      out[c * W + i] = Math.max(0, Math.min(255, Math.round((v * 0.5 + 0.5) * 255)));
+    }
   }
   return out;
 }

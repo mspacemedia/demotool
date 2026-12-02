@@ -261,4 +261,15 @@ describe('effect alpha', () => {
     }
     expect(String(fxByKey('merge')!.code)).toContain('uniform float alpha3;');
   });
+
+  it('upgrades saved scene preset code (Matrix rain falls instead of rising)', async () => {
+    const { PRESET_PATCHES, upgradePresetCode } = await import('./fx2');
+    const { presetByKey } = await import('./shaderLibrary');
+    const now = presetByKey('matrix')!.code;
+    const [from, to] = PRESET_PATCHES[0];
+    const old = now.replace(to, from);
+    expect(old).not.toBe(now);
+    expect(upgradePresetCode(old)).toBe(now);
+    expect(upgradePresetCode(now)).toBe(now);
+  });
 });

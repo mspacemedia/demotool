@@ -11,6 +11,7 @@ export const BUILTIN_UNIFORMS: Record<string, string> = {
   uFFT: 'vec4', // bass, low-mid, high-mid, treble (0..1)
   uHit: 'float', // 1 on a detected hit (kick above the threshold), decaying to 0
   uPrev: 'sampler2D', // this node's previous output (feedback)
+  uStereo: 'sampler2D', // 512x2 stereo waveform: row 0 left, row 1 right (y = 0.25 / 0.75)
   uTimeDelta: 'float',
   uFrame: 'int',
   uDate: 'vec4',
@@ -98,7 +99,7 @@ export function parseAttributes(text: string): Attribute[] {
  *   [expose, toggle] uniform float strobe;      // attributes may also sit on the same line
  *
  * Attributes: expose, range(min,max), default(...), step(s), color, toggle, options(...),
- * label("..."), header("..."), tooltip("..."). Uniforms without [expose] get no control.
+ * label("..."), header("..."), tooltip("..."), unit("°"). Uniforms without [expose] get no control.
  */
 export function parseUniforms(code: string): UniformDecl[] {
   const out: UniformDecl[] = [];
@@ -163,6 +164,9 @@ export function parseUniforms(code: string): UniformDecl[] {
           break;
         case 'tooltip':
           decl.tooltip = strs[0];
+          break;
+        case 'unit':
+          decl.unit = strs[0];
           break;
       }
     }

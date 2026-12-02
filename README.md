@@ -95,7 +95,7 @@ Every scene is a graph. Edit it in the **Graph** panel (a tab next to Shader) or
 - **Array:** copies of any object as a line, grid, circle, spiral, random scatter or sphere, with per-copy rotation and scale steps, random jitter, reveal, waves and beat bounce. With physics, every copy is its own body.
 - **Particles:** a deterministic emitter (point, sphere, box, disc, ring or line) with rate, bursts on beats or kicks, gravity, drag, turbulence, floor, streaks, and colour and size over life. Any object can be the particle shape.
 - **Physics (Rapier):** dynamic, static and kinematic rigid bodies on meshes, text (per letter), models and array copies, with gravity, floor, bounce, friction, push and slow motion. The simulation is deterministic, so scrubbing, seeking and video export always show the same motion.
-- **Effects:** shader nodes with the input on `iChannel0`. Available: RGB split, film grain, vignette, glitch, CRT, colour grade, feedback trails, kaleidoscope, pixelate and mirror. Add them in order from the outliner's image chain, or as free nodes in the Graph.
+- **Effects:** shader nodes with the input on `iChannel0`. Available: RGB split, film grain, vignette, glitch, CRT, colour grade, feedback trails, kaleidoscope, pixelate, mirror, blur (Gaussian, motion, tilt-shift, lens) and sharpen / clarity, among others. Add them in order from the outliner's image chain, or as free nodes in the Graph.
 - **3D Text:** Orbitron is built in, and you can import your own ttf, otf or woff fonts. Each letter is its own mesh, with animatable reveal (typewriter), wave, beat bounce, scatter and spin.
 - **Models:** glb/gltf (Draco and meshopt), usd/usda/usdc/usdz, fbx and obj.
   - Animation clip, speed, offset, loop and a manual time to keyframe.
@@ -220,11 +220,11 @@ A deform shader can only move the vertices that exist, so give the object enough
 - **Wires:** to disconnect one, right-click it, double-click it, or hover it and click ×. Drag a wire's end off its port to unplug it, or onto another port to move it.
 
 ## Shader presets
-Thirty-one effects, all editable with `[expose]` params:
-- **Classic:** plasma, plasma rings with feedback trails, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, vector dot sphere, Truchet tiles, matrix rain, moiré, sunburst, DNA helix.
-- **Backdrop:** Voronoi, checker floor with sky, synthwave mountains, hex pulse grid, spiral galaxy, aurora, clouds, water caustics.
-- **3D:** block tunnel, infinite spheres, Kaliset flight, Menger sponge, ring wormhole.
-- **Audio:** spectrum bars, oscilloscope.
+Forty-five effects, all editable with `[expose]` params:
+- **Classic:** plasma, plasma rings with feedback trails, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, vector dot sphere, Truchet tiles, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree, Mandelbrot zoom, neon ribbons.
+- **Backdrop:** Voronoi, checker floor with sky, synthwave mountains, hex pulse grid, spiral galaxy, aurora, clouds, water caustics, volumetric nebula.
+- **3D:** block tunnel, infinite spheres, Kaliset flight, Menger sponge, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.
+- **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope (stereo), spectrum waterfall.
 
 Pick them from **+ Shader…** (new scene), **Add node** in the Graph, or **Presets…** in the Shader panel (replaces the code; Ctrl+Z undoes).
 

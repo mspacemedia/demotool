@@ -8,6 +8,9 @@ Available effects:
 - **Retro:** CRT, VHS tape, retro dither (Bayer, 1-bit or palettes), halftone, ASCII text mode, pixelate.
 - **Glitch and motion:** glitch, RGB split, zoom blur, wave displace, feedback trails.
 - **Geometry:** kaleidoscope, mirror.
+- **Blur and sharpen:**
+  - **Blur** has four modes: Gaussian, directional (motion, with an angle), tilt-shift (a sharp horizontal band, set by **focus position** and **focus size**) and lens (a sharp point, set by **focus centre**). **Radius** is in pixels at 1080p and can be keyframed up to 200 at almost no extra cost. **Bass blur** widens it on the bass.
+  - **Sharpen / clarity** has two modes: *Sharpen* for fine detail, and *Clarity* for local contrast over a wider radius. **Threshold** leaves grain and noise alone, **limit** stops halos at strong edges, and **luma only** avoids colour fringes.
 - **Edges:** neon edges.
 - **Rhythm:** beat strobe / invert.
 - **Text:** sine scroller. Its **mirror** adds a water-style reflection. **mirror offset** sets how far below the text the water line is (in text heights; raise it when a big wave dips the letters into their reflection, and raise **y** with it if the reflection goes off-screen), and **mirror fade** sets how far down the reflection reaches. **fade in** and **fade out** fade the letters where they enter and where they leave: the screen edges on a line, the ends of the arc on a circle (as a fraction of the path; they swap with a negative speed).

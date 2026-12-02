@@ -1,6 +1,6 @@
 // The project document: a single JSON-serializable tree shared by editor, player and renderer.
 import type { AudioClip } from './audioMix';
-import { upgradeFxCode } from './fx2';
+import { upgradeFxCode, upgradePresetCode } from './fx2';
 import type { HitSettings } from './hits';
 import type { Modulator } from './modulation';
 
@@ -185,7 +185,10 @@ export function migrateProject(raw: any): Project {
   // additive defaults (no version bump needed)
   if (!p.master.some((n: GraphNode) => n.type === 'video')) p.master.push(masterVideoNode());
   for (const s of p.scenes)
-    for (const n of s.graph.nodes) if (typeof n.data?.fx === 'string' && typeof n.data.code === 'string') n.data.code = upgradeFxCode(n.data.fx, n.data.code);
+    for (const n of s.graph.nodes) {
+      if (n.type === 'shader' && typeof n.data?.code === 'string') n.data.code = upgradePresetCode(n.data.code);
+      if (typeof n.data?.fx === 'string' && typeof n.data.code === 'string') n.data.code = upgradeFxCode(n.data.fx, n.data.code);
+    }
   if (p.version > SCHEMA_VERSION) throw new Error(`Project schema v${p.version} is newer than this editor (v${SCHEMA_VERSION})`);
   return p as Project;
 }

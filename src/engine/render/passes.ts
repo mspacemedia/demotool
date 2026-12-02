@@ -57,7 +57,11 @@ export function makeTarget(w: number, h: number, opts: { depth?: boolean; sample
  */
 export class MipCopy {
   private target: THREE.WebGLRenderTarget | null = null;
-  private material = fullscreenMaterial(`uniform sampler2D tSrc;\nvoid main() { outColor = texture(tSrc, vUv); }`, { tSrc: { value: null } });
+  // NaN / Inf pixels become black: one bad pixel would otherwise spread into a blob down the mip chain
+  private material = fullscreenMaterial(
+    `uniform sampler2D tSrc;\nvoid main() { vec4 c = texture(tSrc, vUv); outColor = any(isnan(c)) || any(isinf(c)) ? vec4(0.0) : c; }`,
+    { tSrc: { value: null } },
+  );
 
   update(renderer: THREE.WebGLRenderer, pass: FullscreenPass, src: THREE.Texture): THREE.Texture {
     const img = src.image as { width?: number; height?: number } | undefined;

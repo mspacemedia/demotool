@@ -52,6 +52,22 @@ export const FX_PATCHES: Record<string, [string, string][][]> = {
     ],
   ],
 };
+/**
+ * Fixes for scene preset code saved by earlier versions. Nodes don't record which preset they came from, so each
+ * patch is an exact, preset-specific line: user code that doesn't contain it is left alone.
+ */
+export const PRESET_PATCHES: [string, string][] = [
+  // Matrix rain ran upwards
+  [
+    '  float head = fract(-iTime * speed * (0.3 + colSeed) * 0.2 + colSeed) * (rows + trail);',
+    '  float head = fract(iTime * speed * (0.3 + colSeed) * 0.2 + colSeed) * (rows + trail); // grows = falls',
+  ],
+];
+export function upgradePresetCode(code: string): string {
+  for (const [from, to] of PRESET_PATCHES) if (code.includes(from)) code = code.replace(from, to);
+  return code;
+}
+
 export function upgradeFxCode(key: string, code: string): string {
   for (const patch of FX_PATCHES[key] ?? []) {
     if (patch.every(([from]) => code.includes(from))) for (const [from, to] of patch) code = code.replace(from, to);

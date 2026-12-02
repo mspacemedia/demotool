@@ -1,5 +1,5 @@
 // Long-lived, non-React runtime objects for the editor: engine, transport, audio, render loop.
-import { downmix, waveformPeaks, type AnalysisSource } from '../engine/audio';
+import { analysisFrom, downmix, waveformPeaks, type AnalysisSource } from '../engine/audio';
 import type { BeatAnalysis } from '../engine/beat';
 import { Engine } from '../engine/engine';
 import { setRapierLoader } from '../engine/physics/rapier';
@@ -154,7 +154,7 @@ export async function rebuildMix(): Promise<void> {
   const sync = new TrackerSync(p.audioClips, (id) => moduleInfo.get(audioBuffers.get(id)!)?.tracker);
   trackerState.sync = sync.empty ? null : sync;
   engine.setTracker(trackerState.sync);
-  analysis = { samples: downmix(mix), sampleRate: mix.sampleRate };
+  analysis = analysisFrom(mix);
   peaks = waveformPeaks(analysis.samples, 8000);
   engine.setAudio(analysis);
   transport.setBuffer(mix);

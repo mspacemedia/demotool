@@ -1,4 +1,5 @@
 import { MORE_FX } from './fx2';
+import { GEN_FX } from './fx3';
 // Post-processing effect library. Each effect is an ordinary shader node (editable GLSL with [expose] params)
 // whose input arrives on iChannel0. Bloom is the exception: it is multi-pass, so it is a built-in node type.
 
@@ -255,7 +256,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
 ];
 
-FX.push(...MORE_FX);
+FX.push(...MORE_FX, ...GEN_FX);
 
 export function fxByKey(key: string): FxDef | undefined {
   return FX.find((f) => f.key === key);

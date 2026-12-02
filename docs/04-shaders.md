@@ -40,6 +40,7 @@ Put attributes on the line above a uniform. Only uniforms marked `expose` get a 
 | `label("...")` | Display name | |
 | `header("...")` | Start a new collapsible section | `header("Camera")` |
 | `tooltip("...")` | Hover text | |
+| `unit("...")` | Unit shown after the value | `unit("°")` |
 
 Combine them: `[expose, header("Motion"), range(0, 8), default(2)]`. They can also be written as a comment: `// [expose, range(0,1)]`.
 
@@ -64,6 +65,7 @@ Supported types are `float`, `int`, `vec2`, `vec3` and `vec4`.
 | `uFFT` | vec4 of music levels 0–1: x bass, y low-mid, z high-mid, w treble |
 | `uHit` | 1 at each detected kick ([hit](09-music-and-beats.md#hits)), decaying to 0 |
 | `uPrev` | This scene's previous frame (for feedback) |
+| `uStereo` | Stereo waveform texture, 512×2: `texture(uStereo, vec2(x, 0.25)).x` is the left channel, `0.75` the right (0.5 = silence). A mono track gives the same signal on both rows |
 
 Handy expressions:
 
@@ -132,12 +134,28 @@ What you get:
 Check the licence of shaders you paste. Many Shadertoy shaders are CC BY-NC-SA, which doesn't allow commercial use.
 
 ## Presets
-Over thirty presets are built in, all with `[expose]` controls:
+Forty-five presets are built in, all with `[expose]` controls:
 
-- **Classic:** plasma, plasma rings, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, dot sphere, Truchet, matrix rain, moiré, sunburst, DNA helix.
-- **Backdrop:** Voronoi, checker floor, synthwave mountains, hex grid, spiral galaxy, aurora, clouds, water caustics.
-- **3D (raymarched):** block tunnel, infinite spheres, Kaliset flight, **Menger sponge flythrough**, ring wormhole.
-- **Audio:** spectrum bars, oscilloscope. Both have **position** and **size** settings (Placement) to put them anywhere on screen. Outside their box, the alpha is 0, so a Merge layers effect can lay them over another scene.
+- **Classic:** plasma, plasma rings, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, dot sphere, Truchet, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree (L-system), Mandelbrot zoom, neon ribbons.
+- **Backdrop:** Voronoi, checker floor, synthwave mountains, hex grid, spiral galaxy, aurora, clouds, water caustics, volumetric nebula.
+- **3D (raymarched):** block tunnel, infinite spheres, Kaliset flight, **Menger sponge flythrough**, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.
+- **Audio:** spectrum bars, oscilloscope, Chladni patterns, Lissajous / XY scope, spectrum waterfall. Both have **position** and **size** settings (Placement) to put them anywhere on screen. Outside their box, the alpha is 0, so a Merge layers effect can lay them over another scene.
+
+### Fractals and space
+- **Mandelbulb / Mandelbox:** an orbit camera (orbit speed and angle, height angle, distance, field of view, roll). Lower the **distance** to fly inside. The Mandelbulb's **power** and the Mandelbox's **scale** shape the fractal, and the bass can push both (**bass power**, **bass morph**). Negative Mandelbox scales give the classic box, positive ones the spiky form.
+- **Black hole:** light rays bend around the hole, so the accretion disc shows above and below it. The disc's side spinning towards you is brighter (**doppler**). Set the disc's inner and outer radius and its speed.
+- **Volumetric nebula:** a flight through glowing gas. **Threshold** clears space between the clouds and **steps** trades quality for speed.
+- **Raymarched city:** an endless avenue between towers. Set flight height, weave, tower height and how many windows are lit. Windows flicker with the music.
+- **Mandelbrot zoom:** keyframe **zoom**, or set a **zoom speed**. Single-precision floats run out of detail at a zoom of about 15, so the zoom bounces back there.
+
+### Generative and audio
+- **Lightning:** bolts between two points, with branches. A new bolt strikes every beat, every 2 beats, every bar, on hits, or continuously (crackle).
+- **Fractal tree:** an L-system tree in which every branch is different. The **seed** picks a new tree, and you set how random the angles and lengths are, how much the branches bend, droop (1.5 or more gives a weeping willow) and get pruned, and two- or three-way branching. Keyframe **grow** (0 to 1) to watch it sprout, branch by branch, and **bloom** to bring on leaves or blossoms. Wind runs outwards from the trunk, the bass sways it, and petals drift down. Colours for bark, leaves, sky and ground make it blossom, summer or autumn.
+- **Fractal flame:** swirls from flame variations (sinusoidal, swirl, spherical, horseshoe). Each has its own amount, and the mix drifts over time.
+- **Ferrofluid:** a glossy black blob that grows spikes on the bass and on hits.
+- **Chladni patterns:** sand gathers on the still lines of a vibrating plate. The bass and mids change the mode (**audio morph**).
+- **Lissajous / XY scope:** plots the left channel against the right (uses `uStereo`), or draws classic a:b figures without music. **Goniometer** rotates the plot 45° (mid/side). **Persistence** adds phosphor afterglow.
+- **Spectrum waterfall:** a scrolling spectrogram. It builds up while the music plays, so after a jump in the timeline the history starts empty.
 
 ### Menger sponge flythrough
 The camera flies through the sponge's tunnels and randomly turns into side tunnels at junctions.

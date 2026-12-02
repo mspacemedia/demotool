@@ -204,7 +204,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   vec2 cell = vec2(floor(uv.x * cols), floor(uv.y * rows));
   vec2 f = fract(vec2(uv.x * cols, uv.y * rows));
   float colSeed = hash11(cell.x * 3.7);
-  float head = fract(-iTime * speed * (0.3 + colSeed) * 0.2 + colSeed) * (rows + trail);
+  float head = fract(iTime * speed * (0.3 + colSeed) * 0.2 + colSeed) * (rows + trail); // grows = falls
   float k = head - (rows - cell.y);
   float b = (k > 0.0 && k < trail) ? 1.0 - k / trail : 0.0;
   float g = glyph(f * 1.1 - 0.05, cell.x + cell.y * 31.0 + floor(iTime * 8.0 * hash11(cell.y)));

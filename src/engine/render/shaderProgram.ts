@@ -36,12 +36,15 @@ export class ShaderProgram {
   material: THREE.RawShaderMaterial | null = null;
   decls: UniformDecl[] = [];
   private code: string | null = null;
+  /** the code reads the stereo waveform texture */
+  usesStereo = false;
   lastResult: CompileResult = { ok: true, errors: [] };
 
   /** Returns a result only when the code changed (and was recompiled). */
   update(gl: WebGL2RenderingContext, code: string): CompileResult | null {
     if (code === this.code) return null;
     this.code = code;
+    this.usesStereo = /\buStereo\b/.test(code);
     const built = buildFragment(code);
     const log = testCompile(gl, built.source);
     if (log) {
@@ -57,6 +60,7 @@ export class ShaderProgram {
       uResolution: { value: new THREE.Vector2() },
       uFFT: { value: new THREE.Vector4() },
       uPrev: { value: null },
+      uStereo: { value: null },
       uTimeDelta: { value: 1 / 60 },
       uFrame: { value: 0 },
       uDate: { value: new THREE.Vector4() },
