@@ -45,13 +45,20 @@ const FX_GROUP: Record<string, string> = {
   edges: 'Edges', morphology: 'Edges',
   scroller: 'Text',
   merge: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
+  dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
   bloom: 'Glow around bright parts (multi-pass)',
+  dof: 'Focus on a distance; nearer and farther blur into bokeh (needs a Render 3D)',
+  ssao: 'Soft contact shadows in corners and creases (needs a Render 3D)',
+  depthfog: 'Fog that thickens with distance and thins with height (needs a Render 3D)',
+  velocityblur: 'Motion blur from how each object and the camera move (needs a Render 3D)',
+  objectmatte: 'Cut out, mask or highlight 3D objects by their matte ID (needs a Render 3D)',
+  bloomEmission: 'Glow only from emissive materials, particles and lines (needs a Render 3D)',
   sharpen: 'Crisper detail, or local contrast (clarity), without halos',
   kuwahara: 'Flat areas become brush strokes; edges stay sharp',
   pixelsort: 'Sorts runs of pixels by brightness or hue, the classic glitch-art streaks',
@@ -59,6 +66,7 @@ const FX_DESC: Record<string, string> = {
   chromakey: 'Remove a green or blue screen, with spill removal',
 };
 const FX_ICON: Record<string, [string, string]> = {
+  dof: ['◎', '#7fd0ff'], ssao: ['◐', '#9aa7b8'], depthfog: ['≋', '#a9c3d6'], velocityblur: ['➠', '#ffb36a'], objectmatte: ['◧', '#8be0a8'], bloomEmission: ['✺', '#ffd36a'],
   bloom: ['✺', '#ffd27a'],
   scroller: ['〜', '#7ad7ff'],
   lut: ['▦', '#ff9f6a'],

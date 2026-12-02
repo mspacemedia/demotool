@@ -47,6 +47,10 @@ export const MESH_SHAPES = ['Box', 'Sphere', 'Torus', 'Torus knot', 'Icosahedron
 /** Render styles for meshes, text and models (index stored in the 'style' param). */
 export const STYLES = ['Shaded', 'Wireframe (all triangles)', 'Outlines (see-through)', 'Outlines (hidden lines removed)', 'Shaded + outlines'];
 
+/** The object's number in a Render 3D's "id" output (Object matte effect). */
+const matte = (): ParamSpec =>
+  param('matteId', 'int', 1, { min: 0, max: 255, step: 1, header: 'Matte', label: 'matte ID', tooltip: 'Its number in the Render 3D "id" output: give objects different IDs to cut them out separately with the Object matte effect (0 = left out)' });
+
 /** Shaded / wireframe / old-school vector outlines. */
 const renderStyle = (): ParamSpec[] => [
   param('style', 'int', 0, { options: STYLES, header: 'Render style' }),
@@ -242,7 +246,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     label: 'Render 3D',
     category: 'image',
     inputs: { objects: { type: 'object', multi: true }, camera: { type: 'camera' }, background: { type: 'image' } },
-    outputs: { image: 'image' },
+    // extra passes, each drawn only while wired (render/passes3d.ts)
+    outputs: { image: 'image', depth: 'image', normal: 'image', id: 'image', emission: 'image', motion: 'image' },
     params: [
       param('background', 'vec3', [0.02, 0.02, 0.03], { color: true, header: 'Look', tooltip: 'Used when no background image is connected' }),
       param('exposure', 'float', 1, { min: 0, max: 4 }),
@@ -283,6 +288,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       ...subdivision(),
       deformSpace(),
       ...renderStyle(),
+      matte(),
       ...imageMap(),
       param('faces', 'int', 3, { options: FACES, tooltip: 'Backface culling. "As authored" keeps each material\'s own setting' }),
       ...physics(),
@@ -310,6 +316,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
+      matte(),
       ...imageMap(),
       param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
       ...physics(),
@@ -343,6 +350,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('emissive', 'vec3', [1, 0.3, 0.8], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
+      matte(),
       ...imageMap(),
       param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
       ...physics(true),
@@ -354,7 +362,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     category: '3d',
     inputs: { object: { type: 'object' } },
     outputs: { object: 'object' },
-    params: [...transform(), ...arrayParams(), ...physics()],
+    params: [...transform(), ...arrayParams(), ...physics(), matte()],
   },
   particles: {
     type: 'particles',
@@ -362,7 +370,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     category: '3d',
     inputs: { object: { type: 'object' } },
     outputs: { object: 'object' },
-    params: particleParams(),
+    params: [...particleParams(), matte()],
   },
   light: {
     type: 'light',
@@ -425,7 +433,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'bloom',
     label: 'Bloom',
     category: 'effect',
-    inputs: { image: { type: 'image' } },
+    // emission: glow only from this image (a Render 3D's emission output) instead of the bright parts of the input
+    inputs: { image: { type: 'image' }, emission: { type: 'image' } },
     outputs: { image: 'image' },
     primaryInput: 'image',
     params: [

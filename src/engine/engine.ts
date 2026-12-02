@@ -11,6 +11,8 @@ import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
 import { PixelSort } from './render/pixelsort';
 import { FrameHistory, SimState } from './render/simulation';
+import { AUX_PORTS, Render3DPasses, type AuxPort } from './render/passes3d';
+import { deformOfMaterial } from './render/shaderProgram';
 import { shaderPragmas, type ShaderPragmas } from './shaders/glsl';
 import { Bloom, createTonemapMaterial, FullscreenPass, makeTarget, MipCopy, PingPong } from './render/passes';
 import { ImageNodeRuntime } from './render/image';
@@ -94,6 +96,11 @@ interface Render3DRuntime {
   pp: PingPong;
   tonemap: THREE.RawShaderMaterial;
   physics?: PhysicsSim;
+  /** extra outputs (depth, normal, id, emission, motion), made on first use */
+  passes?: Render3DPasses;
+  /** the camera of the last render, and each wired object's root with its matte ID */
+  camera?: THREE.Camera;
+  roots?: Map<THREE.Object3D, number>;
 }
 interface BloomRuntime {
   kind: 'bloom';
@@ -299,7 +306,7 @@ export class Engine {
     this.height = h;
     for (const rt of this.imageRuntimes.values()) {
       rt.pp.setSize(w, h);
-      if (rt.kind === 'render3d') rt.msaa.setSize(w, h);
+      if (rt.kind === 'render3d') (rt.msaa.setSize(w, h), rt.passes?.setSize(w, h));
       if (rt.kind === 'bloom') rt.bloom.setSize(w, h);
       if (rt.kind === 'scroller') rt.scroller.setSize(w, h);
     }
@@ -358,7 +365,9 @@ export class Engine {
       rt.hist?.dispose();
     }
     if (rt.kind === 'render3d') {
+      rt.msaa.depthTexture?.dispose();
       rt.msaa.dispose();
+      rt.passes?.dispose();
       rt.tonemap.dispose();
       rt.physics?.dispose();
     }
@@ -483,17 +492,30 @@ export class Engine {
   private inputImage(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): THREE.Texture | null {
     const e = inputEdges(scene.graph, nodeId, port)[0];
     const from = e && nodeById(scene.graph, e.from);
-    return from ? this.evalImage(scene, from, ctx) : null;
+    return from ? this.evalImage(scene, from, ctx, e.fromPort) : null;
   }
 
   private evalSceneOutput(sceneId: string, ctx: FrameCtx): THREE.Texture | null {
     const scene = this.project?.scenes.find((s) => s.id === sceneId);
     if (!scene) return null;
     const src = outputSource(scene.graph);
-    return src ? this.evalImage(scene, src, ctx) : null;
+    if (!src) return null;
+    // the wire's port: a Render 3D's depth / normal / ... can go straight to the output
+    const out = scene.graph.nodes.find((n) => n.type === 'output');
+    const edge = out && inputEdges(scene.graph, out.id, 'image')[0];
+    return this.evalImage(scene, src, ctx, edge?.from === src.id ? edge.fromPort : 'image');
   }
 
-  private evalImage(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+  private evalImage(scene: Scene, node: GraphNode, ctx: FrameCtx, port = 'image'): THREE.Texture | null {
+    // a Render 3D's extra outputs: after its main render, from the same frame
+    if (node.type === 'render3d' && (AUX_PORTS as string[]).includes(port)) {
+      const key = `${node.id}:${port}`;
+      if (this.memo.has(key)) return this.memo.get(key)!;
+      this.evalImage(scene, node, ctx, 'image');
+      const tex = this.render3DPass(node, port as AuxPort, ctx);
+      this.memo.set(key, tex);
+      return tex;
+    }
     if (this.memo.has(node.id)) return this.memo.get(node.id)!;
     if (this.evaluating.has(node.id)) return this.lastOutput(node.id); // feedback loop: previous frame
     this.evaluating.add(node.id);
@@ -892,6 +914,21 @@ export class Engine {
       r3d.scene.fog.color.fromArray(p.fogColor ?? [0, 0, 0]);
     } else r3d.scene.fog = null;
 
+    // depth / normal outputs read the render's own depth buffer
+    const wired = new Set(scene.graph.edges.filter((e) => e.from === node.id).map((e) => e.fromPort));
+    if ((wired.has('depth') || wired.has('normal')) && !r3d.msaa.depthTexture) {
+      const old = r3d.msaa;
+      r3d.msaa = makeTarget(this.width, this.height, { depth: true, samples: 4 });
+      r3d.msaa.depthTexture = new THREE.DepthTexture(this.width, this.height);
+      old.dispose();
+    }
+    r3d.camera = camera;
+    r3d.roots = new Map();
+    for (const e of inputEdges(scene.graph, node.id, 'objects')) {
+      const obj = this.frameObjects.get(e.from);
+      if (obj) r3d.roots.set(obj, Math.round(this.frameParams.get(e.from)?.matteId?.[0] ?? 1));
+    }
+
     const r = this.renderer;
     r.setRenderTarget(r3d.msaa);
     r.setClearColor(0x000000, 0);
@@ -910,6 +947,27 @@ export class Engine {
     this.pass.render(r, r3d.tonemap, r3d.pp.write);
     r3d.pp.swap();
     return r3d.pp.read.texture;
+  }
+
+  /** One of a Render 3D's extra outputs (see render/passes3d.ts), for the frame just rendered. */
+  private render3DPass(node: GraphNode, port: AuxPort, ctx: FrameCtx): THREE.Texture | null {
+    const r3d = this.imageRuntimes.get(node.id);
+    if (!r3d || r3d.kind !== 'render3d' || !r3d.camera) return null;
+    if (!r3d.passes) {
+      r3d.passes = new Render3DPasses();
+      r3d.passes.setSize(this.width, this.height);
+    }
+    if (port === 'depth' || port === 'normal') {
+      const depth = r3d.msaa.depthTexture;
+      return depth ? r3d.passes.fromDepth(this.renderer, this.pass, port, depth, r3d.camera) : null;
+    }
+    const roots = r3d.roots ?? new Map<THREE.Object3D, number>();
+    return r3d.passes.renderObjects(this.renderer, port, r3d.scene, r3d.camera, ctx.t, (o) => {
+      let p: THREE.Object3D | null = o;
+      while (p && !roots.has(p)) p = p.parent;
+      const mat = (o as THREE.Mesh).material;
+      return { matteId: p ? roots.get(p)! : 1, deform: deformOfMaterial.get(Array.isArray(mat) ? mat[0] : mat) };
+    });
   }
 
   private renderImageNode(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
@@ -1061,12 +1119,13 @@ export class Engine {
     const input = this.inputImage(scene, node.id, 'image', ctx);
     if (!input) return null;
     const p = this.params(scene, node, ctx);
+    const emission = this.inputImage(scene, node.id, 'emission', ctx);
     rt.bloom.render(this.renderer, this.pass, input, [this.width, this.height], rt.pp.write, {
       threshold: p.threshold?.[0] ?? 0.6,
       strength: p.strength?.[0] ?? 0.8,
       radius: p.radius?.[0] ?? 0.6,
       tint: p.tint ?? [1, 1, 1],
-    });
+    }, emission);
     rt.pp.swap();
     return rt.pp.read.texture;
   }

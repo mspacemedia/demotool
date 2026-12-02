@@ -138,6 +138,9 @@ const IMAGE_MAP_OUTPUT = `outgoingLight = mix(outgoingLight, dtImgColor, dtImgMi
  * Vertex deform code shared by all materials of one node. Materials are patched via onBeforeCompile;
  * uniform objects are shared, so per-frame updates reach every material without recompiling.
  */
+/** The deform a material was patched with (Render 3D passes look up a mesh's deform through its material). */
+export const deformOfMaterial = new WeakMap<THREE.Material, DeformProgram>();
+
 export class DeformProgram {
   decls: UniformDecl[] = [];
   injection = '';
@@ -211,6 +214,7 @@ export class DeformProgram {
   patch(mat: THREE.Material): void {
     if (this.materials.has(mat)) return;
     this.materials.add(mat);
+    deformOfMaterial.set(mat, this);
     // vUv for the image map's UV mode
     (mat as THREE.Material & { defines?: Record<string, string> }).defines = { ...(mat as THREE.Material & { defines?: Record<string, string> }).defines, USE_UV: '' };
     mat.onBeforeCompile = (shader) => {
@@ -222,16 +226,38 @@ ${IMAGE_MAP_PARS}`)
 #include <emissivemap_fragment>`)
         .replace('#include <opaque_fragment>', `${IMAGE_MAP_OUTPUT}
 #include <opaque_fragment>`);
-      if (!this.injection) return;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${this.injection}\n`)
-        // object-space normal attribute: declared for every material (objectNormal isn't, e.g. MeshBasicMaterial)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = dtDeform(transformed, normal);')
-        // lighting follows the deformed surface: the normal is rebuilt from two nearby deformed points
-        // (t x b = n before deforming, so orientation is kept). #define KEEP_NORMALS in the deform code skips it.
-        .replace(
-          '#include <beginnormal_vertex>',
-          `#include <beginnormal_vertex>
+      this.injectVertex(shader);
+    };
+    mat.customProgramCacheKey = () => this.key;
+    mat.needsUpdate = true;
+  }
+
+  /**
+   * Make a Render 3D pass material (object ID, emission, motion) follow this deform: vertex code only.
+   * The material's vertex shader must use three's begin_vertex / beginnormal_vertex chunks.
+   */
+  patchPass(mat: THREE.Material, extraKey: string): void {
+    if (this.materials.has(mat)) return;
+    this.materials.add(mat);
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms);
+      this.injectVertex(shader);
+    };
+    mat.customProgramCacheKey = () => `${this.key}:${extraKey}`;
+    mat.needsUpdate = true;
+  }
+
+  private injectVertex(shader: { vertexShader: string }): void {
+    if (!this.injection) return;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${this.injection}\n`)
+      // object-space normal attribute: declared for every material (objectNormal isn't, e.g. MeshBasicMaterial)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = dtDeform(transformed, normal);')
+      // lighting follows the deformed surface: the normal is rebuilt from two nearby deformed points
+      // (t x b = n before deforming, so orientation is kept). #define KEEP_NORMALS in the deform code skips it.
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
 #ifndef KEEP_NORMALS
 {
   vec3 dn_t = normalize(abs(objectNormal.y) < 0.99 ? cross(objectNormal, vec3(0.0, 1.0, 0.0)) : cross(objectNormal, vec3(1.0, 0.0, 0.0)));
@@ -242,14 +268,12 @@ ${IMAGE_MAP_PARS}`)
   if (dot(dn_n, dn_n) > 1e-20) objectNormal = normalize(dn_n);
 }
 #endif`,
-        );
-    };
-    mat.customProgramCacheKey = () => this.key;
-    mat.needsUpdate = true;
+      );
   }
 
   release(mat: THREE.Material): void {
     this.materials.delete(mat);
+    if (deformOfMaterial.get(mat) === this) deformOfMaterial.delete(mat);
   }
 
   setParam(name: string, v: number[]): void {

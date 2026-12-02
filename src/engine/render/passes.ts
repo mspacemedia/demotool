@@ -253,7 +253,7 @@ export class Bloom {
     }
   }
 
-  render(renderer: THREE.WebGLRenderer, pass: FullscreenPass, input: THREE.Texture, inputSize: [number, number], out: THREE.WebGLRenderTarget, p: { threshold: number; strength: number; radius: number; tint: number[] }): void {
+  render(renderer: THREE.WebGLRenderer, pass: FullscreenPass, input: THREE.Texture, inputSize: [number, number], out: THREE.WebGLRenderTarget, p: { threshold: number; strength: number; radius: number; tint: number[] }, glowFrom?: THREE.Texture | null): void {
     const u = this.material.uniforms;
     u.threshold.value = p.threshold;
     u.radius.value = p.radius;
@@ -262,8 +262,8 @@ export class Bloom {
     let norm = 1;
     for (let i = 1; i < LEVELS; i++) norm += Math.pow(p.radius, i);
     u.norm.value = norm;
-    // down
-    let src: THREE.Texture = input;
+    // down (from the glow source when there is one: selective bloom from a Render 3D's emission)
+    let src: THREE.Texture = glowFrom ?? input;
     let srcSize = inputSize;
     for (let i = 0; i < LEVELS; i++) {
       u.stage.value = i === 0 ? 0 : 1;

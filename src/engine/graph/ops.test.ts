@@ -21,6 +21,24 @@ describe('effect chain', () => {
     expect(outputSource(s.graph)?.name).toBe('Film grain');
     expect(chain[1].data.fx).toBe('grain');
   });
+  it('depth effects wire themselves to the Render 3D passes and keep the chain intact', () => {
+    const s = scene();
+    const r3d = ensureRender3D(s);
+    const dof = insertEffect(s, 'dof');
+    const ssao = insertEffect(s, 'ssao');
+    const glow = insertEffect(s, 'bloomEmission');
+    const into = (id: string) =>
+      s.graph.edges
+        .filter((e) => e.to === id)
+        .map((e) => `${e.from === r3d.id ? 'r3d' : 'fx'}.${e.fromPort}>${e.toPort}`)
+        .sort();
+    expect(into(dof.id)).toEqual(['r3d.depth>iChannel1', 'r3d.image>iChannel0']);
+    expect(into(ssao.id)).toEqual(['fx.image>iChannel0', 'r3d.depth>iChannel1', 'r3d.normal>iChannel2']);
+    expect(into(glow.id)).toEqual(['fx.image>image', 'r3d.emission>emission']);
+    expect(glow.params.threshold).toEqual([0]);
+    expect(effectChain(s).source?.id).toBe(r3d.id);
+    expect(names(s)).toEqual(['Depth of field (bokeh)', 'Ambient occlusion (SSAO)', 'Selective bloom (emission)']);
+  });
   it('reorders and removes effects, keeping the image flowing', () => {
     const s = scene();
     const a = insertEffect(s, 'rgbsplit');

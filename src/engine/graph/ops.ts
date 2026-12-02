@@ -81,8 +81,14 @@ export function insertEffect(scene: Scene, fxKey: string, assets: AssetRef[] = [
   const node = def.nodeType
     ? makeNode(def.nodeType, { name: def.label })
     : makeNode('shader', { name: def.label, data: fxNodeData(def, assets) });
+  for (const [k, v] of Object.entries(def.params ?? {})) node.params[k] = [...v];
   scene.graph.nodes.push(node);
   wireChain(scene, source, [...chain, node]);
+  // depth effects read a Render 3D's extra outputs: the chain's own source, else the scene's first Render 3D
+  if (def.passes) {
+    const r3d = source?.type === 'render3d' ? source : scene.graph.nodes.find((n) => n.type === 'render3d');
+    if (r3d) for (const [toPort, fromPort] of Object.entries(def.passes)) connect(scene, r3d.id, fromPort, node.id, toPort);
+  }
   return node;
 }
 

@@ -3,6 +3,7 @@ import { GEN_FX } from './fx3';
 import { POST_FX } from './fx4';
 import { TIME_FX } from './fx5';
 import { COLOUR_FX } from './fx6';
+import { DEPTH_FX } from './fx7';
 import { isLutFile } from './lut';
 import type { AssetRef } from './project';
 // Post-processing effect library. Each effect is an ordinary shader node (editable GLSL with [expose] params)
@@ -14,6 +15,10 @@ export interface FxDef {
   /** built-in node type instead of shader code */
   nodeType?: string;
   code?: string;
+  /** inputs wired to a Render 3D output when the effect is added (e.g. iChannel1: depth) */
+  passes?: Record<string, 'depth' | 'normal' | 'id' | 'emission' | 'motion'>;
+  /** param values that differ from the node type's defaults (built-in node effects) */
+  params?: Record<string, number[]>;
 }
 
 const head = `// Effect: input image on iChannel0. Edit freely; [expose] uniforms are animatable.
@@ -262,7 +267,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
 ];
 
-FX.push(...MORE_FX, ...GEN_FX, ...POST_FX, ...TIME_FX, ...COLOUR_FX);
+FX.push(...MORE_FX, ...GEN_FX, ...POST_FX, ...TIME_FX, ...COLOUR_FX, ...DEPTH_FX);
 
 /** Node data for a new effect node: its code, plus channel bindings some effects want (the LUT effect picks the
  *  project's newest LUT asset for iChannel1). */
