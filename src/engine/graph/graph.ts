@@ -1,0 +1,590 @@
+import { param, type ParamSpec } from '../paramSpec';
+import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
+import { parseUniforms } from '../shaders/glsl';
+import { shadertoyParamSpecs } from '../shaders/shadertoy';
+
+/**
+ * Port types:
+ *  image  - a texture (shader output, 3D render, effect)
+ *  object - a 3D object to place in a Render 3D node (model, mesh, light)
+ *  camera - a camera for a Render 3D node
+ */
+export type PortType = 'image' | 'object' | 'camera';
+
+export interface PortDef {
+  type: PortType;
+  /** accepts several incoming edges */
+  multi?: boolean;
+}
+
+export type NodeCategory = 'image' | 'effect' | '3d' | 'output' | 'audio';
+
+export interface NodeTypeDef {
+  type: string;
+  label: string;
+  category: NodeCategory;
+  inputs: Record<string, PortDef>;
+  outputs: Record<string, PortType>;
+  /** fixed params; shader nodes derive theirs from [expose] uniforms instead */
+  params: ParamSpec[];
+  /** the input an effect chain flows through */
+  primaryInput?: string;
+}
+
+const deg = { unit: '°' };
+const transform = (pos: number[] = [0, 0, 0]): ParamSpec[] => [
+  param('position', 'vec3', pos, { header: 'Transform', min: -10, max: 10 }),
+  param('rotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg }),
+  param('scale', 'vec3', [1, 1, 1], { min: 0, max: 4 }),
+  param('size', 'float', 1, { min: 0, max: 4, tooltip: 'Uniform scale multiplier' }),
+  param('visible', 'float', 1, { toggle: true }),
+];
+
+export const LIGHT_TYPES = ['Directional', 'Point', 'Spot', 'Ambient', 'Hemisphere'];
+export const MESH_SHAPES = ['Box', 'Sphere', 'Torus', 'Torus knot', 'Icosahedron', 'Plane', 'Cylinder'];
+/** Render styles for meshes, text and models (index stored in the 'style' param). */
+export const STYLES = ['Shaded', 'Wireframe (all triangles)', 'Outlines (see-through)', 'Outlines (hidden lines removed)', 'Shaded + outlines'];
+
+/** Shaded / wireframe / old-school vector outlines. */
+const renderStyle = (): ParamSpec[] => [
+  param('style', 'int', 0, { options: STYLES, header: 'Render style' }),
+  param('edgeAngle', 'float', 20, { min: 1, max: 90, unit: '°', label: 'edge angle', tooltip: 'Outlines: only draw edges where faces meet at more than this angle (hides triangle diagonals)' }),
+  param('lineColor', 'vec3', [1, 1, 1], { color: true, label: 'line colour' }),
+  param('lineIntensity', 'float', 1, { min: 0, max: 10, label: 'line brightness', tooltip: 'Above 1 glows with a Bloom effect' }),
+  param('fillColor', 'vec3', [0, 0, 0], { color: true, label: 'fill colour', tooltip: 'Hidden-line style: colour of the faces that hide lines behind them' }),
+  param('fillOpacity', 'float', 1, { min: 0, max: 1, label: 'fill opacity', tooltip: 'Hidden-line style: 0 = invisible faces that still hide the lines behind them (background shows through), 1 = solid' }),
+];
+
+export const MAP_MODES = ['UV (texture)', 'Screen (window into the image)', 'Refract (glass)', 'Reflect (chrome)'];
+/** Mapping of the "image" input onto a 3D object's surface. */
+const imageMap = (): ParamSpec[] => [
+  param('mapMode', 'int', 1, { options: MAP_MODES, header: 'Image map', label: 'mapping', tooltip: 'How the image wired into the "image" port lands on the surface' }),
+  param('mapAmount', 'float', 1, { min: 0, max: 1, label: 'amount' }),
+  param('mapGlow', 'float', 0.5, { min: 0, max: 1, label: 'glow', tooltip: '0 = image is painted on and lit, 1 = image glows (unlit)' }),
+  param('mapRefract', 'float', 0.08, { min: -0.5, max: 0.5, label: 'refraction', tooltip: 'Refract / Reflect: how much the surface bends the image' }),
+  param('mapScale', 'vec2', [1, 1], { min: -4, max: 4, label: 'scale' }),
+  param('mapOffset', 'vec2', [0, 0], { min: -1, max: 1, label: 'offset' }),
+  param('mapScroll', 'vec2', [0, 0], { min: -2, max: 2, label: 'scroll', tooltip: 'Offset per second' }),
+];
+
+/** Subdivision for vertex deform (text, models). Changing it rebuilds the geometry. */
+const subdivision = (): ParamSpec[] => [
+  param('detail', 'int', 0, { min: 0, max: 6, step: 1, header: 'Subdivision', tooltip: 'Split triangles so vertex deform shaders have more vertices to move. 0 = original mesh; each step halves the edge length (rebuilds the geometry)' }),
+  param('smooth', 'float', 0, { min: 0, max: 1, tooltip: 'Round the subdivided surface like a subdivision surface (needs detail > 0)' }),
+];
+
+export const DEFORM_SPACES = ['Each letter / part', 'Whole object'];
+/** Text letters and model pieces are separate meshes: deform each one in its own space, or all as one object. */
+const deformSpace = (): ParamSpec =>
+  param('deformSpace', 'int', 0, {
+    options: DEFORM_SPACES,
+    header: 'Vertex deform',
+    label: 'deform space',
+    tooltip: 'Each letter / part: every letter (or model piece) is deformed on its own, around its own centre. Whole object: one deform across the whole text or model, so a wave travels through all the letters',
+  });
+
+/** Face culling choices (index stored in the 'faces' param). */
+export const FACES = ['Front (cull back faces)', 'Back (cull front faces)', 'Both (no culling)', 'As authored'];
+export const TONE_MAPPINGS = ['None', 'ACES', 'AgX', 'Neutral', 'Reinhard'];
+export const IMAGE_FITS = ['Cover (fill the screen, crop)', 'Contain (whole image, bars)', 'Stretch to the screen', 'Original pixels (at 1080p)'];
+export const IMAGE_TILES = ['None (background colour)', 'Repeat', 'Mirror'];
+
+export const BODY_TYPES = ['None', 'Dynamic (falls and collides)', 'Static (solid, never moves)', 'Kinematic (follows its keyframes, pushes others)'];
+export const COLLIDERS = ['Auto', 'Box', 'Sphere', 'Convex hull', 'Exact mesh (best for static)'];
+export const BODY = { none: 0, dynamic: 1, static: 2, kinematic: 3 } as const;
+export const COLLIDER = { auto: 0, box: 1, sphere: 2, hull: 3, mesh: 4 } as const;
+
+/** Rigid-body physics for a 3D object. The simulation runs from the Render 3D's "start at" time. */
+const physics = (letters = false): ParamSpec[] => [
+  param('body', 'int', 0, { options: BODY_TYPES, header: 'Physics', tooltip: 'Make this object part of the physics simulation of its Render 3D' }),
+  param('collider', 'int', 0, {
+    options: COLLIDERS,
+    tooltip: 'Collision shape. Auto: box / sphere / cylinder for those meshes, convex hull for moving objects, exact mesh for static ones',
+  }),
+  ...(letters ? [param('perLetter', 'float', 1, { toggle: true, label: 'per letter', tooltip: 'Dynamic text: every letter is its own body' })] : []),
+  param('mass', 'float', 1, { min: 0.01, max: 100, log: true, unit: 'kg' }),
+  param('bounce', 'float', 0.3, { min: 0, max: 1.2, tooltip: 'Restitution: 0 = dead stop, 1 = perfectly elastic' }),
+  param('friction', 'float', 0.5, { min: 0, max: 2 }),
+  param('velocity', 'vec3', [0, 0, 0], { min: -20, max: 20, tooltip: 'Starting velocity (units per second)' }),
+  param('spinVelocity', 'vec3', [0, 0, 0], { min: -720, max: 720, unit: '°/s', label: 'spin', tooltip: 'Starting rotation speed' }),
+  param('push', 'vec3', [0, 0, 0], { min: -50, max: 50, tooltip: 'Continuous acceleration (units/s²) on top of gravity. Keyframe it for gusts and shoves' }),
+  param('damping', 'float', 0.05, { min: 0, max: 5, tooltip: 'Air drag on movement and spin' }),
+];
+
+/** Physics world of a Render 3D. */
+const physicsWorld = (): ParamSpec[] => [
+  param('gravity', 'vec3', [0, -9.81, 0], { min: -30, max: 30, header: 'Physics' }),
+  param('simStart', 'float', 0, { min: 0, max: 60, unit: 's', label: 'start at', tooltip: 'Scene time when physics starts. Before it, bodies rest at their keyframed pose' }),
+  param('simSpeed', 'float', 1, { min: 0, max: 4, label: 'speed', tooltip: 'Below 1 = slow motion, 0 = frozen. Keyframeable' }),
+  param('floor', 'float', 1, { toggle: true, tooltip: 'An invisible solid ground for physics bodies' }),
+  param('floorHeight', 'float', 0, { min: -10, max: 10, label: 'floor height' }),
+  param('floorBounce', 'float', 0.3, { min: 0, max: 1.2, label: 'floor bounce' }),
+  param('floorFriction', 'float', 0.6, { min: 0, max: 2, label: 'floor friction' }),
+];
+
+export const ARRAY_MODES = ['Line', 'Grid', 'Circle', 'Spiral', 'Scatter (in a box)', 'Sphere surface'];
+export const ARRAY_MODE = { line: 0, grid: 1, circle: 2, spiral: 3, scatter: 4, sphere: 5 } as const;
+/** Upper limit of copies an Array node makes (grid counts are clamped to it). */
+export const MAX_ARRAY_COPIES = 1000;
+
+export const EMIT_SHAPES = ['Point', 'Sphere (volume)', 'Box (volume)', 'Disc', 'Ring', 'Line'];
+export const EMIT_SHAPE = { point: 0, sphere: 1, box: 2, disc: 3, ring: 4, line: 5 } as const;
+export const PARTICLE_SHAPES = ['Sphere', 'Cube', 'Tetrahedron', 'Diamond (octahedron)'];
+
+/** Copies of the object wired into an Array node, laid out as a line, grid, circle, spiral, scatter or sphere. */
+const arrayParams = (): ParamSpec[] => [
+  param('mode', 'int', 1, { options: ARRAY_MODES, header: 'Array', label: 'layout' }),
+  param('count', 'int', 8, { min: 1, max: 500, step: 1, tooltip: 'Number of copies (Grid uses grid counts instead)' }),
+  param('grid', 'vec3', [4, 4, 1], { min: 1, max: 20, step: 1, label: 'grid counts', tooltip: 'Grid: copies along x, y and z' }),
+  param('spacing', 'vec3', [1.2, 1.2, 1.2], { min: -10, max: 10, tooltip: 'Line / Grid: distance between copies. Scatter: size of the box' }),
+  param('center', 'float', 1, { toggle: true, tooltip: 'Line / Grid: centre the copies on the position. Off: they start at the position and grow along the axes' }),
+  param('radius', 'float', 2, { min: 0, max: 20, tooltip: 'Circle / Spiral / Sphere surface' }),
+  param('arc', 'float', 360, { min: -3600, max: 3600, ...deg, tooltip: 'Circle / Spiral: angle covered by the copies (more than 360° = several turns)' }),
+  param('rise', 'float', 0.2, { min: -5, max: 5, tooltip: 'Spiral: height gained per copy' }),
+  param('faceOut', 'float', 1, { toggle: true, label: 'face out', tooltip: 'Circle / Spiral / Sphere: turn each copy so its front faces away from the centre' }),
+  param('stepRotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg, header: 'Per copy', label: 'step rotation', tooltip: 'Extra rotation added for each copy (copy n turns n times this)' }),
+  param('stepScale', 'float', 1, { min: 0.5, max: 1.5, label: 'step scale', tooltip: 'Each copy is this much bigger than the one before' }),
+  param('spin', 'vec3', [0, 0, 0], { min: -720, max: 720, unit: '°/s', tooltip: 'Every copy spins around its own centre' }),
+  param('jitterPos', 'vec3', [0, 0, 0], { min: 0, max: 5, header: 'Random', label: 'position', tooltip: 'Random offset of each copy (deterministic, from the seed)' }),
+  param('jitterRot', 'float', 0, { min: 0, max: 180, ...deg, label: 'rotation' }),
+  param('jitterScale', 'float', 0, { min: 0, max: 1, label: 'scale', tooltip: '0 = all the same size, 1 = sizes from 0 to 2×' }),
+  param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+  param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Fraction of copies shown; they grow in one after another' }),
+  param('waveAmp', 'float', 0, { min: 0, max: 3, label: 'wave' }),
+  param('waveDir', 'vec3', [0, 1, 0], { min: -1, max: 1, label: 'wave direction' }),
+  param('waveFreq', 'float', 0.5, { min: 0, max: 4, label: 'wave freq', tooltip: 'Waves per copy index… 0.5 = neighbours move half a wave apart' }),
+  param('waveSpeed', 'float', 3, { min: -20, max: 20, label: 'wave speed' }),
+  param('beatBounce', 'float', 0, { min: 0, max: 2, label: 'beat bounce', tooltip: 'Copies hop on the beat, one after another' }),
+];
+
+/** A particle emitter: deterministic, so scrubbing and exports always show the same particles. */
+const particleParams = (): ParamSpec[] => [
+  param('position', 'vec3', [0, 0.5, 0], { min: -10, max: 10, header: 'Emitter' }),
+  param('rotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg, tooltip: 'Particles fly out along the emitter\'s up axis (+Y), turned by this' }),
+  param('emitShape', 'int', 0, { options: EMIT_SHAPES, label: 'shape' }),
+  param('emitSize', 'vec3', [0.5, 0.5, 0.5], { min: 0, max: 10, label: 'shape size', tooltip: 'Sphere / Disc / Ring: radius = x. Box: size. Line: length = x' }),
+  param('rate', 'float', 60, { min: 0, max: 2000, header: 'Emission', unit: '/s', tooltip: 'Particles per second. Keyframe it, or modulate it with the music' }),
+  param('burstBeat', 'float', 0, { min: 0, max: 500, label: 'burst on beat', tooltip: 'Extra particles at every beat' }),
+  param('burstHit', 'float', 0, { min: 0, max: 500, label: 'burst on hit', tooltip: 'Extra particles at every detected hit (see Hits in the timeline)' }),
+  param('visible', 'float', 1, { toggle: true }),
+  param('speed', 'float', 3, { min: 0, max: 50, header: 'Motion' }),
+  param('speedRandom', 'float', 0.3, { min: 0, max: 1, label: 'speed random' }),
+  param('spread', 'float', 25, { min: 0, max: 180, ...deg, tooltip: 'Cone around the emit direction. 180 = every direction' }),
+  param('gravity', 'vec3', [0, -2, 0], { min: -30, max: 30 }),
+  param('drag', 'float', 0.3, { min: 0, max: 10, tooltip: 'Air resistance: particles slow down and drift' }),
+  param('turbulence', 'float', 0, { min: 0, max: 5, tooltip: 'Swirling wander' }),
+  param('turbFreq', 'float', 1, { min: 0.1, max: 10, label: 'turb freq' }),
+  param('floor', 'float', 0, { toggle: true, tooltip: 'Particles stop at the floor height instead of falling through' }),
+  param('floorHeight', 'float', 0, { min: -10, max: 10, label: 'floor height' }),
+  param('life', 'float', 2, { min: 0.05, max: 20, unit: 's', header: 'Life' }),
+  param('lifeRandom', 'float', 0.3, { min: 0, max: 1, label: 'life random' }),
+  param('particle', 'int', 0, { options: PARTICLE_SHAPES, header: 'Look', label: 'shape', tooltip: 'Used when no object is wired into the "object" input (a wired object lends its shape and material)' }),
+  param('sizeStart', 'float', 0.08, { min: 0, max: 2, label: 'size start' }),
+  param('sizeEnd', 'float', 0, { min: 0, max: 2, label: 'size end' }),
+  param('sizeRandom', 'float', 0.3, { min: 0, max: 1, label: 'size random' }),
+  param('stretch', 'float', 0, { min: 0, max: 2, tooltip: 'Streaks: stretch each particle along its direction of travel, by its speed' }),
+  param('spinRate', 'float', 180, { min: 0, max: 1440, unit: '°/s', label: 'spin' }),
+  param('colorStart', 'vec3', [1, 0.8, 0.4], { color: true, label: 'colour start' }),
+  param('colorEnd', 'vec3', [1, 0.2, 0.6], { color: true, label: 'colour end' }),
+  param('colorRandom', 'float', 0.2, { min: 0, max: 1, label: 'colour random' }),
+  param('glow', 'float', 2, { min: 0, max: 20, tooltip: 'Brightness of unlit particles. Above 1 glows with a Bloom effect' }),
+  param('lit', 'float', 0, { toggle: true, tooltip: 'Shade the built-in particles with the scene lights instead of glowing' }),
+  param('maxCount', 'int', 3000, { min: 100, max: 30000, step: 100, header: 'Limits', label: 'max particles', tooltip: 'At most this many are drawn (the newest win)' }),
+  param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+];
+
+export const NODE_TYPES: Record<string, NodeTypeDef> = {
+  shader: {
+    type: 'shader',
+    label: 'Shader',
+    category: 'image',
+    inputs: { iChannel0: { type: 'image' }, iChannel1: { type: 'image' }, iChannel2: { type: 'image' }, iChannel3: { type: 'image' } },
+    outputs: { image: 'image' },
+    params: [],
+    primaryInput: 'iChannel0',
+  },
+  sceneRef: {
+    type: 'sceneRef',
+    label: 'Scene Output',
+    category: 'image',
+    inputs: {},
+    outputs: { image: 'image' },
+    params: [],
+  },
+  image: {
+    type: 'image',
+    label: 'Image',
+    category: 'image',
+    inputs: {},
+    outputs: { image: 'image' },
+    params: [
+      param('fit', 'int', 0, { options: IMAGE_FITS, header: 'Placement' }),
+      param('zoom', 'float', 1, { min: 0.1, max: 10, log: true }),
+      param('offset', 'vec2', [0, 0], { min: -1, max: 1, tooltip: 'Move the image (in screen heights)' }),
+      param('angle', 'float', 0, { min: -180, max: 180, ...deg }),
+      param('scroll', 'vec2', [0, 0], { min: -2, max: 2, header: 'Motion', tooltip: 'Movement per second (with tiling = endless scrolling). To change speed smoothly, keyframe offset instead' }),
+      param('spin', 'float', 0, { min: -360, max: 360, unit: '°/s', tooltip: 'Rotation per second' }),
+      param('tile', 'int', 0, { options: IMAGE_TILES, header: 'Sampling', tooltip: 'What fills the screen outside the image' }),
+      param('pixelated', 'float', 0, { toggle: true, tooltip: 'Sharp square pixels instead of smooth filtering (pixel art)' }),
+      param('tint', 'vec3', [1, 1, 1], { color: true, header: 'Look' }),
+      param('brightness', 'float', 1, { min: 0, max: 4, tooltip: 'Also the exposure of HDR / EXR images. Above 1 glows with a Bloom effect' }),
+      param('contrast', 'float', 1, { min: 0, max: 3 }),
+      param('saturation', 'float', 1, { min: 0, max: 2 }),
+      param('opacity', 'float', 1, { min: 0, max: 1, tooltip: 'Also the alpha used by Render 3D backgrounds, Merge and Blend / mask' }),
+      param('background', 'vec3', [0, 0, 0], { color: true, tooltip: 'Colour around the image when it does not fill the screen' }),
+    ],
+  },
+  output: { type: 'output', label: 'Output', category: 'output', inputs: { image: { type: 'image' } }, outputs: {}, params: [] },
+  render3d: {
+    type: 'render3d',
+    label: 'Render 3D',
+    category: 'image',
+    inputs: { objects: { type: 'object', multi: true }, camera: { type: 'camera' }, background: { type: 'image' } },
+    outputs: { image: 'image' },
+    params: [
+      param('background', 'vec3', [0.02, 0.02, 0.03], { color: true, header: 'Look', tooltip: 'Used when no background image is connected' }),
+      param('exposure', 'float', 1, { min: 0, max: 4 }),
+      param('toneMapping', 'int', 2, { options: TONE_MAPPINGS }),
+      param('environment', 'float', 1, { min: 0, max: 3, tooltip: 'Image-based lighting strength (studio room, or the environment image chosen above)' }),
+      param('envRotation', 'float', 0, { min: -180, max: 180, ...deg, label: 'env rotation', tooltip: 'Turn the environment image around the vertical axis' }),
+      param('sky', 'float', 0, { toggle: true, tooltip: 'Show the environment image behind the objects as a 360° sky (replaces the background)' }),
+      param('skyBlur', 'float', 0, { min: 0, max: 1, label: 'sky blur' }),
+      param('fogDensity', 'float', 0, { min: 0, max: 0.3, header: 'Fog' }),
+      param('fogColor', 'vec3', [0.02, 0.02, 0.03], { color: true }),
+      ...physicsWorld(),
+    ],
+  },
+  camera: {
+    type: 'camera',
+    label: 'Camera',
+    category: '3d',
+    inputs: {},
+    outputs: { camera: 'camera' },
+    params: [
+      param('position', 'vec3', [0, 1.2, 5], { min: -20, max: 20, header: 'Placement' }),
+      param('target', 'vec3', [0, 0.6, 0], { min: -20, max: 20, tooltip: 'Point the camera looks at' }),
+      param('roll', 'float', 0, { min: -180, max: 180, ...deg }),
+      param('fov', 'float', 45, { min: 5, max: 140, ...deg, header: 'Lens' }),
+      param('shake', 'float', 0, { min: 0, max: 1, header: 'Shake', tooltip: 'Handheld wobble amount (deterministic noise)' }),
+      param('shakeSpeed', 'float', 3, { min: 0, max: 30 }),
+    ],
+  },
+  model: {
+    type: 'model',
+    label: 'Model',
+    category: '3d',
+    inputs: { image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      ...transform(),
+      param('fit', 'float', 1, { toggle: true, tooltip: 'Normalise to ~2 units, centred, standing on the ground' }),
+      ...subdivision(),
+      deformSpace(),
+      ...renderStyle(),
+      ...imageMap(),
+      param('faces', 'int', 3, { options: FACES, tooltip: 'Backface culling. "As authored" keeps each material\'s own setting' }),
+      ...physics(),
+      param('animation', 'int', 0, { options: ['(none)'], header: 'Animation' }),
+      param('animSpeed', 'float', 1, { min: -4, max: 4, label: 'speed' }),
+      param('animOffset', 'float', 0, { min: -10, max: 10, unit: 's', label: 'offset', tooltip: 'Shifts the animation in time' }),
+      param('animLoop', 'float', 1, { toggle: true, label: 'loop' }),
+      param('manualTime', 'float', 0, { toggle: true, label: 'manual time', tooltip: 'Drive the animation from the "time" param instead of the clock. Keyframe it to scrub, freeze or reverse.' }),
+      param('animTime', 'float', 0, { min: 0, max: 10, unit: 's', label: 'time' }),
+    ],
+  },
+  mesh: {
+    type: 'mesh',
+    label: 'Mesh',
+    category: '3d',
+    inputs: { image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('shape', 'int', 2, { options: MESH_SHAPES, header: 'Shape' }),
+      param('detail', 'int', 2, { min: 0, max: 6, step: 1, tooltip: 'Vertex resolution for deform shaders: each step doubles the segments (rebuilds the geometry)' }),
+      ...transform(),
+      param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.6, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.25, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
+  text: {
+    type: 'text',
+    label: '3D Text',
+    category: '3d',
+    inputs: { image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      ...transform([0, 0.6, 0]),
+      param('depth', 'float', 0.25, { min: 0, max: 2, header: 'Letters' }),
+      param('bevel', 'float', 0.02, { min: 0, max: 0.08, tooltip: 'Rebuilds geometry when changed' }),
+      param('tracking', 'float', 0.02, { min: -0.2, max: 1, tooltip: 'Letter spacing (em)' }),
+      param('lineHeight', 'float', 1.2, { min: 0.5, max: 3 }),
+      param('align', 'int', 1, { options: ['Left', 'Center', 'Right'] }),
+      ...subdivision(),
+      deformSpace(),
+      param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Typewriter: fraction of letters shown' }),
+      param('waveAmp', 'float', 0, { min: 0, max: 1, label: 'wave' }),
+      param('waveFreq', 'float', 1, { min: 0, max: 4, label: 'wave freq' }),
+      param('waveSpeed', 'float', 3, { min: -20, max: 20, label: 'wave speed' }),
+      param('beatBounce', 'float', 0, { min: 0, max: 2, label: 'beat bounce' }),
+      param('scatter', 'float', 0, { min: 0, max: 3, tooltip: 'Explode letters apart (deterministic random directions)' }),
+      param('letterSpin', 'float', 0, { min: -720, max: 720, ...deg, label: 'letter spin' }),
+      param('color', 'vec3', [0.9, 0.9, 1], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.8, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.2, { min: 0, max: 1 }),
+      param('emissive', 'vec3', [1, 0.3, 0.8], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...renderStyle(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(true),
+    ],
+  },
+  array: {
+    type: 'array',
+    label: 'Array',
+    category: '3d',
+    inputs: { object: { type: 'object' } },
+    outputs: { object: 'object' },
+    params: [...transform(), ...arrayParams(), ...physics()],
+  },
+  particles: {
+    type: 'particles',
+    label: 'Particles',
+    category: '3d',
+    inputs: { object: { type: 'object' } },
+    outputs: { object: 'object' },
+    params: particleParams(),
+  },
+  light: {
+    type: 'light',
+    label: 'Light',
+    category: '3d',
+    inputs: {},
+    outputs: { object: 'object' },
+    params: [
+      param('lightType', 'int', 0, { options: LIGHT_TYPES, label: 'type' }),
+      param('color', 'vec3', [1, 0.95, 0.9], { color: true }),
+      param('intensity', 'float', 2, { min: 0, max: 50 }),
+      param('position', 'vec3', [3, 5, 4], { min: -20, max: 20, header: 'Placement' }),
+      param('target', 'vec3', [0, 0, 0], { min: -20, max: 20 }),
+      param('distance', 'float', 0, { min: 0, max: 100, tooltip: 'Point/spot range (0 = infinite)' }),
+      param('angle', 'float', 30, { min: 1, max: 90, ...deg, tooltip: 'Spot cone angle' }),
+      param('groundColor', 'vec3', [0.1, 0.08, 0.15], { color: true, tooltip: 'Hemisphere light ground colour' }),
+    ],
+  },
+  scroller: {
+    type: 'scroller',
+    label: 'Scroller',
+    category: 'effect',
+    inputs: { image: { type: 'image' } },
+    outputs: { image: 'image' },
+    primaryInput: 'image',
+    params: [
+      param('speed', 'float', 0.3, { min: -2, max: 2, header: 'Scroll', tooltip: 'Screen widths per second (negative scrolls right)' }),
+      param('delay', 'float', 0, { min: 0, max: 30, unit: 's', tooltip: 'Seconds into the clip before the text enters' }),
+      param('loop', 'float', 1, { toggle: true }),
+      param('gap', 'float', 0.5, { min: 0, max: 3, tooltip: 'Space between repeats, in screen widths' }),
+      param('fadeIn', 'float', 0, { min: 0, max: 0.5, label: 'fade in', tooltip: 'Fade the letters in where they enter: the screen edge on a line, the end of the arc on a circle (fraction of the path)' }),
+      param('fadeOut', 'float', 0, { min: 0, max: 0.5, label: 'fade out', tooltip: 'Fade the letters out where they leave (fraction of the path)' }),
+      param('y', 'float', 0.5, { min: 0, max: 1, header: 'Placement', tooltip: 'Vertical position (0 bottom, 1 top). Line path only' }),
+      param('size', 'float', 0.14, { min: 0.02, max: 0.6, tooltip: 'Text height as a fraction of the screen' }),
+      param('path', 'int', 0, { options: ['Line', 'Circle'], header: 'Path', tooltip: 'Line: the classic scroller across the screen. Circle: the text runs round a ring (or an arc of one)' }),
+      param('center', 'vec2', [0.5, 0.5], { min: 0, max: 1, label: 'centre', tooltip: 'Centre of the circle (0..1 of the screen; 0,0 = bottom left)' }),
+      param('radius', 'float', 0.3, { min: 0.02, max: 2, tooltip: 'Radius of the circle, as a fraction of the screen height (the middle of the letters sits on it)' }),
+      param('arc', 'float', 360, { min: 5, max: 360, ...deg, tooltip: 'How much of the ring shows text: 360 = all round, 180 = a half circle' }),
+      param('arcAt', 'float', 90, { min: -360, max: 360, ...deg, label: 'arc position', tooltip: 'Where the middle of the arc is: 90 = top, -90 = bottom, 0 = right. Animate it to swing the arc round' }),
+      param('facing', 'int', 0, { options: ['Outward (read on the top)', 'Inward (read on the bottom)'], tooltip: 'Outward: letters stand on the ring and read clockwise. Inward: they hang inside it and read anticlockwise' }),
+      param('squash', 'float', 1, { min: 0.1, max: 1, tooltip: 'Flatten the circle into an ellipse, like a ring seen at an angle' }),
+      param('waveShape', 'int', 0, { options: ['Sine (per column)', 'Bounce (whole line)'], header: 'Wave' }),
+      param('waveAmp', 'float', 0.6, { min: 0, max: 3, label: 'amplitude', tooltip: '0 = straight scroller' }),
+      param('waveFreq', 'float', 1.5, { min: 0, max: 10, label: 'frequency', tooltip: 'Waves across the screen' }),
+      param('waveSpeed', 'float', 3, { min: -20, max: 20, label: 'wave speed' }),
+      param('colorTop', 'vec3', [1, 1, 1], { color: true, header: 'Look', label: 'top colour' }),
+      param('colorBottom', 'vec3', [1, 0.45, 0.1], { color: true, label: 'bottom colour' }),
+      param('rainbow', 'float', 0, { min: 0, max: 1, tooltip: 'Mix in cycling rainbow colours' }),
+      param('outline', 'float', 0.03, { min: 0, max: 0.15 }),
+      param('outlineColor', 'vec3', [0, 0, 0], { color: true, label: 'outline colour' }),
+      param('shadow', 'float', 0.06, { min: 0, max: 0.3, tooltip: 'Drop shadow offset' }),
+      param('shadowColor', 'vec3', [0, 0, 0], { color: true, label: 'shadow colour' }),
+      param('mirror', 'float', 0, { min: 0, max: 1, tooltip: 'Water-style reflection under the text' }),
+      param('mirrorOffset', 'float', 0.62, { min: -1, max: 4, label: 'mirror offset', tooltip: 'Where the water line is, in text heights below the middle of the text. Raise it when a big wave dips the letters into their reflection' }),
+      param('mirrorFade', 'float', 1.2, { min: 0.1, max: 5, label: 'mirror fade', tooltip: 'How far down the reflection reaches before it fades out (text heights)' }),
+      param('opacity', 'float', 1, { min: 0, max: 1 }),
+    ],
+  },
+  bloom: {
+    type: 'bloom',
+    label: 'Bloom',
+    category: 'effect',
+    inputs: { image: { type: 'image' } },
+    outputs: { image: 'image' },
+    primaryInput: 'image',
+    params: [
+      param('threshold', 'float', 0.6, { min: 0, max: 1.5 }),
+      param('strength', 'float', 0.8, { min: 0, max: 4 }),
+      param('radius', 'float', 0.6, { min: 0, max: 1 }),
+      param('tint', 'vec3', [1, 1, 1], { color: true }),
+    ],
+  },
+  video: {
+    type: 'video',
+    label: 'Video',
+    category: 'audio',
+    inputs: {},
+    outputs: {},
+    params: [
+      param('fade', 'float', 0, { min: 0, max: 1, header: 'Master fade', tooltip: 'Fade the whole picture to the fade colour (keyframe it for fade in/out, or modulate for strobes)' }),
+      param('fadeColor', 'vec3', [0, 0, 0], { color: true, label: 'fade colour' }),
+    ],
+  },
+  audio: {
+    type: 'audio',
+    label: 'Audio',
+    category: 'audio',
+    inputs: {},
+    outputs: {},
+    params: [
+      param('volume', 'float', 1, { min: 0, max: 2, header: 'Mix', tooltip: 'Master volume' }),
+      param('lowpass', 'float', 20000, { min: 40, max: 20000, log: true, unit: 'Hz', header: 'Filters', tooltip: 'Low-pass cutoff (20 kHz = off)' }),
+      param('highpass', 'float', 20, { min: 20, max: 8000, log: true, unit: 'Hz', tooltip: 'High-pass cutoff (20 Hz = off)' }),
+      param('resonance', 'float', 0.7, { min: 0.1, max: 18, tooltip: 'Filter Q' }),
+    ],
+  },
+};
+
+/** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
+export const DEFORMABLE = new Set(['mesh', 'text', 'model']);
+
+/** The code a node exposes to the shader editor: fragment GLSL for shaders, vertex deform for 3D objects. */
+export function nodeCode(node: GraphNode): { field: 'code' | 'vertexCode'; code: string } | null {
+  if (node.type === 'shader') return { field: 'code', code: String(node.data.code ?? '') };
+  if (DEFORMABLE.has(node.type)) return { field: 'vertexCode', code: String(node.data.vertexCode ?? '') };
+  return null;
+}
+
+/** The animatable params of any node. */
+export function paramSpecs(node: GraphNode): ParamSpec[] {
+  if (node.type === 'shader') return shaderParamSpecs(String(node.data.code ?? ''));
+  let base = NODE_TYPES[node.type]?.params ?? [];
+  if (node.type === 'model') {
+    // animation choices come from the loaded file
+    const clips = Array.isArray(node.data.clipNames) ? (node.data.clipNames as string[]) : [];
+    const options = ['(none)', ...clips];
+    base = base.map((p) => (p.name === 'animation' ? { ...p, options, max: options.length - 1 } : p));
+  }
+  if (DEFORMABLE.has(node.type)) {
+    // exposed uniforms of the vertex deform code are params too
+    const names = new Set(base.map((p) => p.name));
+    // deform space sits right above the deform's own controls
+    const space = base.filter((p) => p.name === 'deformSpace');
+    base = [...base.filter((p) => p.name !== 'deformSpace'), ...space, ...parseUniforms(String(node.data.vertexCode ?? '')).filter((u) => !names.has(u.name))];
+  }
+  return base;
+}
+
+/** Make a node's stored values match its param specs, keeping existing values. */
+export function syncParams(specs: ParamSpec[], params: ParamValues): ParamValues {
+  const next: ParamValues = {};
+  for (const u of specs) {
+    const prev = params[u.name];
+    next[u.name] = prev && prev.length === u.size ? prev : u.default.slice();
+  }
+  return next;
+}
+
+/** Make a shader node's params match the uniforms exposed in its code, keeping existing values. */
+export function syncShaderParams(code: string, params: ParamValues): ParamValues {
+  return syncParams(shaderParamSpecs(code), params);
+}
+
+/** A shader's params: its [expose] uniforms, plus time/mouse controls when it uses Shadertoy's iTime/iMouse. */
+export function shaderParamSpecs(code: string): ParamSpec[] {
+  const exposed = parseUniforms(code);
+  return [...exposed, ...shadertoyParamSpecs(code, new Set(exposed.map((u) => u.name)))];
+}
+
+/** Default param values for a node type. */
+export function defaultParams(type: string): ParamValues {
+  return syncParams(NODE_TYPES[type]?.params ?? [], {});
+}
+
+/** Kahn topological sort; throws on cycles. */
+export function topoSort(graph: Graph): GraphNode[] {
+  const indeg = new Map<string, number>();
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  for (const n of graph.nodes) indeg.set(n.id, 0);
+  for (const e of graph.edges) if (byId.has(e.from) && byId.has(e.to)) indeg.set(e.to, (indeg.get(e.to) ?? 0) + 1);
+  const queue = graph.nodes.filter((n) => indeg.get(n.id) === 0);
+  const out: GraphNode[] = [];
+  while (queue.length) {
+    const n = queue.shift()!;
+    out.push(n);
+    for (const e of graph.edges) {
+      if (e.from !== n.id || !byId.has(e.to)) continue;
+      const d = indeg.get(e.to)! - 1;
+      indeg.set(e.to, d);
+      if (d === 0) queue.push(byId.get(e.to)!);
+    }
+  }
+  if (out.length !== graph.nodes.length) throw new Error('Graph contains a cycle');
+  return out;
+}
+
+export function inputEdges(graph: Graph, nodeId: string, port?: string): GraphEdge[] {
+  return graph.edges.filter((e) => e.to === nodeId && (port === undefined || e.toPort === port));
+}
+
+export function nodeById(graph: Graph, id: string): GraphNode | undefined {
+  return graph.nodes.find((n) => n.id === id);
+}
+
+/** The node whose image feeds the scene's Output node (falls back to the first shader node). */
+/** Every node that contributes to the Output (walking all inputs upstream), sources first, Output excluded. */
+export function liveNodes(graph: Graph): GraphNode[] {
+  const out = graph.nodes.find((n) => n.type === 'output');
+  if (!out) return [];
+  const order: GraphNode[] = [];
+  const seen = new Set<string>([out.id]);
+  let frontier = [out.id];
+  while (frontier.length) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      for (const e of graph.edges) {
+        if (e.to !== id || seen.has(e.from)) continue;
+        const n = nodeById(graph, e.from);
+        if (!n) continue;
+        seen.add(n.id);
+        order.push(n);
+        next.push(n.id);
+      }
+    }
+    frontier = next;
+  }
+  return order.reverse();
+}
+
+export function outputSource(graph: Graph): GraphNode | undefined {
+  const out = graph.nodes.find((n) => n.type === 'output');
+  if (out) {
+    const edge = graph.edges.find((e) => e.to === out.id && e.toPort === 'image');
+    const src = edge && nodeById(graph, edge.from);
+    if (src) return src;
+  }
+  return graph.nodes.find((n) => n.type === 'shader');
+}
+
+/** Effects flow through this node (bloom, or a shader marked as an effect). */
+export function isEffect(node: GraphNode): boolean {
+  return NODE_TYPES[node.type]?.category === 'effect' || (node.type === 'shader' && typeof node.data.fx === 'string');
+}
+
+export function primaryInput(node: GraphNode): string | undefined {
+  return NODE_TYPES[node.type]?.primaryInput;
+}

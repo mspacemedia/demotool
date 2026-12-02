@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #eee; font: 15px/1.4 system-ui, sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(0, 0, 0, 0.82); transition: opacity 0.4s; }
+      #overlay.hidden { opacity: 0; pointer-events: none; }
+      #overlay h1 { margin: 0; font-size: 34px; letter-spacing: 2px; font-weight: 800; }
+      #overlay .by { color: #999; }
+      #overlay button { font: inherit; font-size: 18px; color: #fff; background: #6d4bd8; border: 0; border-radius: 6px; padding: 10px 30px; cursor: pointer; }
+      #overlay button:disabled { background: #333; cursor: default; }
+      #overlay .hint { color: #777; font-size: 12px; }
+      #overlay label { color: #aaa; font-size: 13px; }
+      #bar { width: 240px; height: 3px; background: #222; }
+      #bar i { display: block; height: 100%; width: 0; background: #8b6cff; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="overlay">
+      <h1 id="title">demo</h1>
+      <div class="by" id="by"></div>
+      <div id="bar"><i></i></div>
+      <button id="start" disabled>Loading…</button>
+      <label><input type="checkbox" id="fs" checked /> fullscreen</label>
+      <div class="hint">Space: pause · F: fullscreen · Esc: exit fullscreen</div>
+    </div>
+    <script id="demo-data" type="application/json">__DEMO_DATA__</script>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

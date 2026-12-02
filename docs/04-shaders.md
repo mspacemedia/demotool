@@ -1,0 +1,165 @@
+# 4. Shaders
+
+A **Shader** node runs a GLSL fragment shader for every pixel. Select one and its code opens in the **Shader** panel.
+
+## Live coding
+- **Recompiles as you type:** about 0.3 s after you stop. **Ctrl+Enter** or **Ctrl+S** recompiles immediately.
+- **Errors:** they're underlined in the code and listed under the editor, and the Outliner shows a red mark. **The last working version keeps running**, so a typo never blanks the screen.
+- **Presets…** replaces the code with one of the built-in effects. Ctrl+Z brings yours back.
+
+## A minimal shader
+
+```glsl
+[expose, range(0, 8), default(2), tooltip("How fast the colours move")]
+uniform float speed;
+[expose, color, default(1.0, 0.3, 0.6)]
+uniform vec3 tint;
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+  vec2 uv = fragCoord / iResolution.xy;
+  float v = 0.5 + 0.5 * sin(uv.x * 10.0 + uTime * speed);
+  v += uFFT.x;                       // bass makes it brighter
+  fragColor = vec4(tint * v, 1.0);
+}
+```
+
+`speed` and `tint` appear as a slider and a colour picker in the Inspector. Like every param, they can be keyframed and driven by the music.
+
+## Making controls: `[expose]`
+Put attributes on the line above a uniform. Only uniforms marked `expose` get a control.
+
+| Attribute | Effect | Example |
+|---|---|---|
+| `expose` | Make it a control | `[expose]` |
+| `range(min, max)` | Slider range | `range(0, 10)` |
+| `default(...)` | Starting value (one number per component) | `default(0.2, 0.6, 1.0)` |
+| `step(s)` | Step size | `step(0.5)` |
+| `color` | Colour picker (vec3/vec4) | |
+| `toggle` | Checkbox, 0 or 1 | |
+| `options("A", "B", …)` | Dropdown; the uniform gets 0, 1, 2… | `options("Off","Low","High")` |
+| `label("...")` | Display name | |
+| `header("...")` | Start a new collapsible section | `header("Camera")` |
+| `tooltip("...")` | Hover text | |
+
+Combine them: `[expose, header("Motion"), range(0, 8), default(2)]`. They can also be written as a comment: `// [expose, range(0,1)]`.
+
+### Right-click a number
+You don't have to write the attributes yourself. **Right-click any number** in the code, give it a name and press **Enter**. The number becomes an `[expose]`d uniform with a range around its value (for `0.725`: 0–1.5, default 0.725), and a slider appears in the Inspector.
+- On a top-level `const float x = 1.25;` or `#define X 1.25` line, that line turns into the uniform, so every place that uses it follows the slider.
+- Whole numbers (`64`) become `int` controls.
+- Ctrl+Z undoes it.
+
+A `const` that is also used in another `const` or an array size can't become a uniform. You get a compile error, and Ctrl+Z brings the code back.
+
+Supported types are `float`, `int`, `vec2`, `vec3` and `vec4`.
+
+## Built-in uniforms
+
+| Uniform | Value |
+|---|---|
+| `uTime` | Song time, in seconds |
+| `uLocalTime` | Seconds since this clip started |
+| `uBeat` | Song position in beats (2.5 = halfway through the third beat), locked to the beat grid |
+| `uResolution` | Output size in pixels (vec2) |
+| `uFFT` | vec4 of music levels 0–1: x bass, y low-mid, z high-mid, w treble |
+| `uHit` | 1 at each detected kick ([hit](09-music-and-beats.md#hits)), decaying to 0 |
+| `uPrev` | This scene's previous frame (for feedback) |
+
+Handy expressions:
+
+```glsl
+float beatPulse = pow(1.0 - fract(uBeat), 4.0);     // spikes on every beat
+float barPulse  = pow(1.0 - fract(uBeat / 4.0), 4.0); // on every bar
+float kick      = uHit;                              // only on real kicks
+```
+
+Includes with ready-made functions: `#include "common"`, `#include "noise"`, `#include "sdf"`.
+
+## Shadertoy code
+Single-pass shaders from shadertoy.com paste in unchanged. Paste them into a **Shader** node (the panel says **Fragment**), not into a 3D object's vertex deform. If you paste one into a vertex deform, the editor stops and offers to **put it in a new scene** instead.
+- **Inputs:** `iTime`, `iResolution`, `iTimeDelta`, `iFrame`, `iDate`, `iMouse`, `iSampleRate`, `iChannel0–3`, `iChannelResolution` and `iChannelTime` are all provided. `iTime` is the clip's local time.
+- **Mip levels:** if the code reads a channel with `textureLod(iChannelN, …)`, every node wired into a channel gets a full mip chain each frame, so `textureLod` returns real blurred levels. Big blurs and glows can read a low level instead of making many full-resolution taps, which is much faster. The Outer glow effect does this.
+- **Time:** a shader that uses `iTime` gets a **Shadertoy time** section in the Inspector:
+  - **time speed** sets how fast `iTime` runs (0 freezes it, negative runs it backwards). When you keyframe it, `iTime` is the running total, so speeding up or slowing down never makes the picture jump. A music modulator on it works too.
+  - **time offset** starts the shader further along.
+- **Mouse:** a shader that uses `iMouse` gets a **Shadertoy mouse** section:
+  - **Live** (the default): drag in the viewport. Exports have no mouse, so there `iMouse` is 0.
+  - **Animated:** a keyframeable **position** (0–1 across the screen) and **button down**. It works in exports, so use it for shaders whose camera follows the mouse.
+  - **Off:** always 0.
+
+### Code from other sites
+Paste a whole shader and it is converted to the Shadertoy form automatically. A note lists every change, with **Paste the original instead** to undo it.
+- **GLSL Sandbox:** `void main()` + `gl_FragColor`, `time`, `mouse`, `resolution`, `surfacePosition`. `backbuffer` becomes iChannel0 set to *Previous frame*.
+- **The Book of Shaders:** `u_time`, `u_resolution`, `u_mouse`.
+- **twigl** (geek mode): `FC`, `r`, `t`, `m`, `o`.
+- **GLSL ES 3 / three.js:** `#version`, `out vec4 …`, `vUv`, and copies of Shadertoy uniforms such as `uniform float iTime;`.
+- **Everywhere:** precision lines, `#ifdef GL_ES` blocks and `#extension` lines are removed, and `texture2D` becomes `texture`. Other `sampler2D` uniforms become iChannels, and other plain uniforms get `[expose]` so they have a control.
+
+Code that is already in the editor can be converted with **Convert to Shadertoy format** in the panel bar. The button appears when the converter finds something to change.
+
+Not supported: sound shaders (`mainSound`), cube-map channels and VR. The note says so when it finds them.
+- **iChannels:** the four texture inputs a shader can read. Set each one in the Inspector to:
+  - **Previous frame:** feedback, as Shadertoy's "Buffer A reading itself".
+  - **Music:** Shadertoy's 512×2 audio texture (spectrum in row 0, waveform in row 1).
+  - **Image:** one of your image assets, with filter and wrap options.
+  - **Scene:** another scene's picture.
+
+  Wiring something into the node's `iChannelN` port in the Graph overrides the setting.
+- **Multipass:** use **⇩ Shadertoy** in the Scenes panel (see below), or build it by hand: a Shader node per buffer, with Buffer A's output wired into the iChannel that reads it.
+
+### Importing a multipass shader
+**⇩ Shadertoy** in the Scenes panel imports a shader with all its passes (Common, Buffer A–D, Image) as a new scene. It gets a clip at the end of the timeline.
+
+1. **Get the shader's JSON.** Open the shader on shadertoy.com, press **F12**, go to **Console**, and run:
+   ```
+   copy(JSON.stringify(gShaderToy.exportToJSON()))
+   ```
+   This copies the JSON to your clipboard.
+2. **Paste it** into the dialog, or load a saved `.json` file. Pasting the JSON straight into the Shader panel also opens the dialog.
+
+   With a Shadertoy API key you can fetch a shader by its link instead. This only works for shaders published as *Public + API*. The key stays in your browser.
+3. The dialog lists every pass and what each iChannel reads. Press **Import as new scene**.
+
+What you get:
+- **One Shader node per buffer**, plus one for Image wired to Output. When a pass reads another buffer, there's a wire into that iChannel. When a buffer reads itself, its iChannel is set to *Previous frame*.
+
+  The order matches Shadertoy's. A buffer read by a pass earlier in the chain gives that pass the previous frame, so feedback loops between buffers (A ↔ B) work.
+- **Common code** is copied to the top of every pass.
+- **Inputs:** music and microphone inputs become the production's music. Textures are downloaded into **Assets**, and if a download fails the note tells you which image to add yourself. Keyboard, webcam, video, cube-map and volume inputs aren't supported, and the note lists them.
+- **Buffer sampling:** buffers are always sampled with linear filtering and clamp. If a pass asks for nearest or repeat, the note says so. Reads with `texelFetch` are unaffected.
+- **Precision:** buffers are 16-bit float. Most simulations work, but ones that need full 32-bit precision may drift.
+
+Check the licence of shaders you paste. Many Shadertoy shaders are CC BY-NC-SA, which doesn't allow commercial use.
+
+## Presets
+Over thirty presets are built in, all with `[expose]` controls:
+
+- **Classic:** plasma, plasma rings, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, dot sphere, Truchet, matrix rain, moiré, sunburst, DNA helix.
+- **Backdrop:** Voronoi, checker floor, synthwave mountains, hex grid, spiral galaxy, aurora, clouds, water caustics.
+- **3D (raymarched):** block tunnel, infinite spheres, Kaliset flight, **Menger sponge flythrough**, ring wormhole.
+- **Audio:** spectrum bars, oscilloscope. Both have **position** and **size** settings (Placement) to put them anywhere on screen. Outside their box, the alpha is 0, so a Merge layers effect can lay them over another scene.
+
+### Menger sponge flythrough
+The camera flies through the sponge's tunnels and randomly turns into side tunnels at junctions.
+- **Flight:** route (branch off randomly, straight, spiral staircase, zig-zag, or always up), chance of going straight, how often it decides (in beats), turn smoothness, a **seed** for a different route, tunnel size.
+- **Camera:** look yaw/pitch, roll and roll speed, banking into turns, field of view.
+- **Look:** glow colour and a flash on the beat.
+
+### Starfield
+Fly through randomly scattered stars, mostly faint with a few bright ones, in blue, white and orange.
+- **Stars:**
+  - speed, layers (depth), density, spread.
+  - Speed is multiplied into the time. For smooth speed changes, keyframe **time speed** instead.
+- **Look:**
+  - size (in pixels at 1080p), so stars stay crisp at any resolution
+  - radial streaks, glow, twinkle
+  - tint, and colour variety from all one tint to blue, white and orange stars
+  - backdrop: faint, still stars far behind the moving field
+
+An existing Starfield scene keeps its old code. To get the new one, pick **Presets… → Starfield** in the Shader panel (Ctrl+Z undoes it). Keyframes on speed, layers, streak and colour carry over.
+
+### Block tunnel
+- **Camera:** speed, twist, roll, sway, field of view.
+- **Tunnel:** radius, wobble, walls.
+- **Blocks:** count, spacing, size, shape (box, rounded, sphere, cross, torus), spin, inset.
+- **Render style:** solid, wireframe or glow only.

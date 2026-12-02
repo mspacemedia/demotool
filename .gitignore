@@ -1,0 +1,41 @@
+node_modules
+dist
+public/draco
+public/_player
+public/_shell
+player-shell/target
+demo-in-code
+# the demotool.space landing page lives outside this repo; scripts/build-site.mjs writes its hero into it
+demotool-space-site/
+
+# your own media and projects never go in the repo
+*.mp3
+*.wav
+*.ogg
+*.flac
+*.m4a
+*.aac
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.mp4
+*.webm
+*.mov
+*.mod
+*.xm
+*.s3m
+*.it
+*.mptm
+*.mo3
+*.umx
+*.zip
+*.demotool
+*.demotool.json
+.env*
+.claude/
+
+# ...except the showcase demo, which is published on purpose
+!audio/slidendrive.mp3
+!public/demo/
+!public/demo/*

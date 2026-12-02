@@ -1,0 +1,886 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, type AnalysisSource } from './audio';
+import { channelBindings, type ChannelBinding } from './channels';
+import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
+import { resolveParams } from './params';
+import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
+import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
+import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
+import { Bloom, createTonemapMaterial, FullscreenPass, makeTarget, MipCopy, PingPong } from './render/passes';
+import { ImageNodeRuntime } from './render/image';
+import { ArrayRuntime } from './render/array';
+import { emitSignature, ParticleRuntime, type EmitHost } from './render/particles';
+import { loadRapier, rapier } from './physics/rapier';
+import { PhysicsSim, usesPhysics, type PhysicsHost, type PhysicsObject } from './physics/sim';
+import { ScrollerRuntime } from './render/scroller';
+import { ShaderProgram, type CompileResult } from './render/shaderProgram';
+import { registerFont, setFontListener } from './render/text';
+import { beatAt } from './transport';
+import { animatedMouse, warpedTime } from './shaders/shadertoy';
+import { evalCurve } from './curves';
+import { hitAge as ageOf, hitPulse } from './hits';
+import type { SyncFilter, TrackerSync } from './tracker';
+import type { TransitionType } from './project';
+
+/** A scene on air in VJ mode: its running time, and the (looped) time its keyframes use. */
+export interface LiveScene {
+  sceneId: string;
+  local: number;
+  keyT: number;
+}
+/** One live frame: scene b over scene a (mix 0..1 with a transition), plus live audio and a fade. */
+export interface LiveFrame {
+  t: number;
+  beat: number;
+  fft: [number, number, number, number];
+  /** Shadertoy audio texture bytes (512 spectrum + 512 waveform) or null for silence */
+  audioTex: Uint8Array | null;
+  /** seconds since the last live hit (Infinity = none) */
+  hitAge: number;
+  a: LiveScene | null;
+  b: LiveScene | null;
+  mix: number;
+  type: TransitionType;
+  fade: number;
+  fadeColor: [number, number, number];
+}
+
+export interface FrameInfo {
+  t: number;
+  beat: number;
+  fft: [number, number, number, number];
+  sceneId: string | null;
+  /** seconds since the last detected hit (Infinity = none) */
+  hitAge: number;
+  /** tracker sync at this frame (when the music includes a module) */
+  trackerAge?: (f: SyncFilter) => number;
+}
+
+interface ShaderRuntime {
+  kind: 'shader';
+  prog: ShaderProgram;
+  pp: PingPong;
+  lastT: number;
+  /** iTime gained from a music modulator on the time speed (accumulated while playing forward) */
+  modTime: number;
+  /** mipmapped copies of wired inputs, made when the code reads channels with textureLod */
+  mips: (MipCopy | undefined)[];
+}
+interface Render3DRuntime {
+  kind: 'render3d';
+  scene: THREE.Scene;
+  msaa: THREE.WebGLRenderTarget;
+  pp: PingPong;
+  tonemap: THREE.RawShaderMaterial;
+  physics?: PhysicsSim;
+}
+interface BloomRuntime {
+  kind: 'bloom';
+  bloom: Bloom;
+  pp: PingPong;
+}
+interface ScrollerImageRuntime {
+  kind: 'scroller';
+  scroller: ScrollerRuntime;
+  pp: PingPong;
+}
+interface ImageNodeImageRuntime {
+  kind: 'image';
+  image: ImageNodeRuntime;
+  pp: PingPong;
+}
+type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
+
+/**
+ * The renderer shared by the editor, the standalone player and the video exporter.
+ * Each frame, the active clip's scene graph is evaluated from its Output node: image nodes render on demand
+ * (memoised per frame), 3D objects are updated from their params, and a node reached again while it is being
+ * evaluated returns its previous output, which is how feedback loops work.
+ */
+export class Engine {
+  readonly renderer: THREE.WebGLRenderer;
+  private gl: WebGL2RenderingContext;
+  private project: Project | null = null;
+  private audio: AnalysisSource | null = null;
+  private images = new Map<string, THREE.Texture>();
+  private imageVariants = new Map<string, THREE.Texture>();
+  private models = new Map<string, ModelSource>();
+  private imageRuntimes = new Map<string, ImageRuntime>();
+  private objectRuntimes = new Map<string, ObjectRuntime>();
+  private cameraRuntimes = new Map<string, CameraRuntime>();
+  private defaultCamera = new CameraRuntime();
+  private pass = new FullscreenPass();
+  private composite = createCompositeMaterial();
+  private black: THREE.DataTexture;
+  private audioData = new Uint8Array(AUDIO_TEX_WIDTH * 2);
+  private audioTex: THREE.DataTexture;
+  private envMap: THREE.Texture | null = null;
+  private physicsLoading: Promise<void> | null = null;
+  private emitSigs = new Map<string, { project: Project; songOffset: number; sync: number; value: string }>();
+  /** called when the physics engine finished loading (the host should redraw) */
+  onPhysicsReady: (() => void) | null = null;
+  /** prefiltered environment maps and sky textures made from image assets */
+  private assetEnvs = new Map<string, { env: THREE.Texture; sky: THREE.Texture }>();
+  private width = 1;
+  private height = 1;
+  private mouse = [0, 0, 0, 0];
+  // per-frame evaluation state
+  private memo = new Map<string, THREE.Texture | null>();
+  private evaluating = new Set<string>();
+  /** object nodes being evaluated (guards Array / Particles source loops) */
+  private evaluatingObjects = new Set<string>();
+  private audioFrameT = Number.NaN;
+  /** called whenever a node's GLSL (fragment or vertex deform) is (re)compiled */
+  onCompile: ((nodeId: string, result: CompileResult) => void) | null = null;
+  lastFrame: FrameInfo = { t: 0, beat: 0, fft: [0, 0, 0, 0], sceneId: null, hitAge: Infinity };
+  /** detected hit times of the soundtrack (seconds), for uHit and the Hits modulator */
+  private hits: number[] | null = null;
+  setHits(times: number[] | null): void {
+    if (times !== this.hits) this.syncGen++;
+    this.hits = times;
+  }
+  /** bumped when hits or tracker events change, so simulations driven by them start over */
+  private syncGen = 0;
+  /** note / pattern events of the tracker modules in the music, for the tracker modulators */
+  private tracker: TrackerSync | null = null;
+  setTracker(sync: TrackerSync | null): void {
+    const next = sync && !sync.empty ? sync : null;
+    if (next !== this.tracker) this.syncGen++;
+    this.tracker = next;
+  }
+  private trackerAt(song: number): ((f: SyncFilter) => number) | undefined {
+    const tr = this.tracker;
+    return tr ? (f) => tr.age(f, song) : undefined;
+  }
+
+  // ---------- editor-only hooks (players and exports never set these) ----------
+  /** Free-view camera that replaces scene cameras in 3D renders, plus helpers (grid) drawn inside the 3D pass. */
+  editorView: { camera: THREE.PerspectiveCamera; underlay?: THREE.Object3D } | null = null;
+  /** Temporary param values merged over the resolved ones (live preview while dragging a gizmo). */
+  readonly paramOverrides = new Map<string, ParamValues>();
+  /** Resolved params of every node evaluated in the last frame. */
+  readonly frameParams = new Map<string, ParamValues>();
+  /** 3D objects rendered in the last frame, by node id. */
+  readonly frameObjects = new Map<string, THREE.Object3D>();
+  /** Camera nodes used in the last frame (scene camera, even while the editor view replaces it). */
+  readonly frameCameras = new Map<string, THREE.PerspectiveCamera>();
+  /** The camera the last 3D render actually used, and the scene camera it would have used. */
+  lastCamera: THREE.PerspectiveCamera | null = null;
+  lastSceneCamera: THREE.PerspectiveCamera | null = null;
+
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, opts: { preserveDrawingBuffer?: boolean } = {}) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: canvas as HTMLCanvasElement,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: opts.preserveDrawingBuffer ?? false,
+    });
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // passes write display values directly
+    this.gl = this.renderer.getContext() as WebGL2RenderingContext;
+    this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    this.black.needsUpdate = true;
+    this.audioTex = new THREE.DataTexture(this.audioData, AUDIO_TEX_WIDTH, 2, THREE.RedFormat, THREE.UnsignedByteType);
+    this.audioTex.minFilter = this.audioTex.magFilter = THREE.LinearFilter;
+    this.audioTex.needsUpdate = true;
+    setFontListener(() => {
+      for (const rt of this.objectRuntimes.values()) if (rt instanceof TextRuntime) rt.invalidate();
+      for (const rt of this.imageRuntimes.values()) if (rt.kind === 'scroller') rt.scroller.invalidate();
+    });
+  }
+
+  // ---------- inputs ----------
+
+  setProject(project: Project): void {
+    this.project = project;
+    // compile changed GLSL eagerly so errors surface immediately; drop runtimes of removed nodes
+    const alive = new Set<string>();
+    for (const scene of project.scenes) {
+      for (const node of scene.graph.nodes) {
+        alive.add(node.id);
+        const code = nodeCode(node);
+        if (!code) continue;
+        if (code.field === 'code') this.compileShader(node);
+        else this.compileDeform(node);
+      }
+    }
+    for (const [id, rt] of this.imageRuntimes) if (!alive.has(id)) (this.disposeImageRuntime(rt), this.imageRuntimes.delete(id));
+    for (const [id, rt] of this.objectRuntimes) if (!alive.has(id)) (rt.dispose(), this.objectRuntimes.delete(id));
+    for (const id of this.cameraRuntimes.keys()) if (!alive.has(id)) this.cameraRuntimes.delete(id);
+  }
+
+  setAudio(audio: AnalysisSource | null): void {
+    this.audio = audio;
+    this.audioFrameT = Number.NaN;
+  }
+
+  /** Provide a decoded image asset: a bitmap, or a float texture for HDR / EXR (null removes it). */
+  setImage(assetId: string, source: TexImageSource | THREE.Texture | null): void {
+    this.images.get(assetId)?.dispose();
+    this.images.delete(assetId);
+    for (const [k, v] of this.imageVariants) if (k.startsWith(`${assetId}|`)) (v.dispose(), this.imageVariants.delete(k));
+    const env = this.assetEnvs.get(assetId);
+    if (env) (env.env.dispose(), env.sky.dispose(), this.assetEnvs.delete(assetId));
+    if (!source) return;
+    const tex = source instanceof THREE.Texture ? source : new THREE.Texture(source as THREE.Texture['image']);
+    tex.needsUpdate = true;
+    this.images.set(assetId, tex);
+  }
+
+  setModel(assetId: string, source: ModelSource | null): void {
+    if (source) this.models.set(assetId, source);
+    else this.models.delete(assetId);
+  }
+
+  setFont(assetId: string, buffer: ArrayBuffer): void {
+    registerFont(assetId, buffer);
+  }
+
+  /** Shadertoy iMouse convention: xy = position while pressed, zw = click position (negative when released). */
+  setMouse(v: [number, number, number, number]): void {
+    this.mouse = v;
+  }
+
+  compileResult(nodeId: string): CompileResult | undefined {
+    const rt = this.imageRuntimes.get(nodeId);
+    if (rt?.kind === 'shader') return rt.prog.lastResult;
+    return this.objectRuntimes.get(nodeId)?.deform?.lastResult;
+  }
+
+  setSize(width: number, height: number, pixelRatio = 1): void {
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(width, height, false);
+    const w = Math.max(1, Math.floor(width * pixelRatio));
+    const h = Math.max(1, Math.floor(height * pixelRatio));
+    if (w === this.width && h === this.height) return;
+    this.width = w;
+    this.height = h;
+    for (const rt of this.imageRuntimes.values()) {
+      rt.pp.setSize(w, h);
+      if (rt.kind === 'render3d') rt.msaa.setSize(w, h);
+      if (rt.kind === 'bloom') rt.bloom.setSize(w, h);
+      if (rt.kind === 'scroller') rt.scroller.setSize(w, h);
+    }
+  }
+
+  get size(): [number, number] {
+    return [this.width, this.height];
+  }
+
+  // ---------- runtimes ----------
+
+  private shaderRuntime(node: GraphNode): ShaderRuntime {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'shader') {
+      if (rt) this.disposeImageRuntime(rt);
+      rt = { kind: 'shader', prog: new ShaderProgram(), pp: new PingPong(this.width, this.height), lastT: Number.NaN, modTime: 0, mips: [] };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    return rt;
+  }
+
+  private compileShader(node: GraphNode): ShaderRuntime {
+    const rt = this.shaderRuntime(node);
+    const res = rt.prog.update(this.gl, String(node.data.code ?? ''));
+    if (res) this.onCompile?.(node.id, res);
+    return rt;
+  }
+
+  private objectRuntime(node: GraphNode): ObjectRuntime | null {
+    let rt = this.objectRuntimes.get(node.id);
+    if (!rt) {
+      if (node.type === 'mesh') rt = new MeshRuntime();
+      else if (node.type === 'text') rt = new TextRuntime();
+      else if (node.type === 'model') rt = new ModelRuntime();
+      else if (node.type === 'light') rt = new LightRuntime();
+      else if (node.type === 'array') rt = new ArrayRuntime();
+      else if (node.type === 'particles') rt = new ParticleRuntime();
+      else return null;
+      this.objectRuntimes.set(node.id, rt);
+    }
+    return rt;
+  }
+
+  private compileDeform(node: GraphNode): void {
+    const rt = this.objectRuntime(node);
+    const res = rt?.deform?.update(this.gl, String(node.data.vertexCode ?? ''));
+    if (res) this.onCompile?.(node.id, res);
+  }
+
+  private disposeImageRuntime(rt: ImageRuntime): void {
+    rt.pp.dispose();
+    if (rt.kind === 'shader') {
+      rt.prog.dispose();
+      rt.mips.forEach((m) => m?.dispose());
+    }
+    if (rt.kind === 'render3d') {
+      rt.msaa.dispose();
+      rt.tonemap.dispose();
+      rt.physics?.dispose();
+    }
+    if (rt.kind === 'bloom') rt.bloom.dispose();
+    if (rt.kind === 'scroller') rt.scroller.dispose();
+    if (rt.kind === 'image') rt.image.dispose();
+  }
+
+  /** Resolved params incl. keyframes and music/beat modulators. */
+  private params(scene: Scene, node: GraphNode, ctx: FrameCtx) {
+    // keyframes of scene params live in scene-local time (they move with the clip)
+    let p = resolveParams(this.project!, scene.id, node, ctx.keyT ?? ctx.local, { fft: ctx.fft, beat: ctx.beat, beatsPerBar: this.project!.beatsPerBar, hitAge: ctx.hitAge, trackerAge: ctx.trackerAge });
+    const o = this.paramOverrides.get(node.id);
+    if (o) p = { ...p, ...o };
+    this.frameParams.set(node.id, p);
+    return p;
+  }
+
+  private lastOutput(nodeId: string): THREE.Texture | null {
+    return this.imageRuntimes.get(nodeId)?.pp.read.texture ?? null;
+  }
+
+  // ---------- textures for channels ----------
+
+  private audioTexture(t: number): THREE.DataTexture {
+    if (t !== this.audioFrameT) {
+      shadertoyAudio(this.audio, t, this.audioData);
+      this.audioTex.needsUpdate = true;
+      this.audioFrameT = t;
+    }
+    return this.audioTex;
+  }
+
+  private imageTexture(b: Extract<ChannelBinding, { kind: 'image' }>): THREE.Texture | null {
+    const base = this.images.get(b.assetId);
+    if (!base) return null;
+    const filter = b.filter ?? 'mipmap';
+    const wrap = b.wrap ?? 'repeat';
+    const key = `${b.assetId}|${filter}|${wrap}`;
+    let tex = this.imageVariants.get(key);
+    if (!tex) {
+      tex = base.clone();
+      const w = wrap === 'clamp' ? THREE.ClampToEdgeWrapping : wrap === 'mirror' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+      tex.wrapS = tex.wrapT = w;
+      tex.generateMipmaps = filter === 'mipmap';
+      tex.minFilter = filter === 'nearest' ? THREE.NearestFilter : filter === 'mipmap' ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      tex.magFilter = filter === 'nearest' ? THREE.NearestFilter : THREE.LinearFilter;
+      tex.needsUpdate = true;
+      this.imageVariants.set(key, tex);
+    }
+    return tex;
+  }
+
+  private environment(): THREE.Texture {
+    if (!this.envMap) {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      pmrem.dispose();
+    }
+    return this.envMap;
+  }
+
+  // ---------- graph evaluation ----------
+
+  private inputImage(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): THREE.Texture | null {
+    const e = inputEdges(scene.graph, nodeId, port)[0];
+    const from = e && nodeById(scene.graph, e.from);
+    return from ? this.evalImage(scene, from, ctx) : null;
+  }
+
+  private evalSceneOutput(sceneId: string, ctx: FrameCtx): THREE.Texture | null {
+    const scene = this.project?.scenes.find((s) => s.id === sceneId);
+    if (!scene) return null;
+    const src = outputSource(scene.graph);
+    return src ? this.evalImage(scene, src, ctx) : null;
+  }
+
+  private evalImage(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    if (this.memo.has(node.id)) return this.memo.get(node.id)!;
+    if (this.evaluating.has(node.id)) return this.lastOutput(node.id); // feedback loop: previous frame
+    this.evaluating.add(node.id);
+    let tex: THREE.Texture | null = null;
+    try {
+      if (node.type === 'shader') tex = this.renderShader(scene, node, ctx);
+      else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx);
+      else if (node.type === 'bloom') tex = this.renderBloom(scene, node, ctx);
+      else if (node.type === 'scroller') tex = this.renderScroller(scene, node, ctx);
+      else if (node.type === 'image') tex = this.renderImageNode(scene, node, ctx);
+      else if (node.type === 'output') tex = this.inputImage(scene, node.id, 'image', ctx);
+      else if (node.type === 'sceneRef') tex = node.data.sceneId === scene.id ? null : this.evalSceneOutput(String(node.data.sceneId ?? ''), ctx);
+    } finally {
+      this.evaluating.delete(node.id);
+    }
+    this.memo.set(node.id, tex);
+    return tex;
+  }
+
+  private renderShader(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    const rt = this.compileShader(node);
+    const mat = rt.prog.material;
+    if (!mat) return null;
+    // resolve channels first: they may render other nodes
+    const bindings = channelBindings(node);
+    const usesLod = /\btextureLod\s*\(\s*iChannel/.test(String(node.data.code ?? ''));
+    const chTex: (THREE.Texture | null)[] = [];
+    for (let i = 0; i < 4; i++) {
+      const wired = inputEdges(scene.graph, node.id, `iChannel${i}`)[0];
+      if (wired) {
+        const tex = this.inputImage(scene, node.id, `iChannel${i}`, ctx);
+        // wide blurs/glows read low mip levels: far cheaper than scattered full-res taps
+        chTex.push(tex && usesLod ? (rt.mips[i] ??= new MipCopy()).update(this.renderer, this.pass, tex) : tex);
+        continue;
+      }
+      const b = bindings[i];
+      chTex.push(
+        b.kind === 'prev' ? rt.pp.read.texture : b.kind === 'audio' ? this.audioTexture(ctx.t) : b.kind === 'image' ? this.imageTexture(b) : b.kind === 'scene' ? this.evalSceneOutput(b.sceneId, ctx) : null,
+      );
+    }
+    const u = mat.uniforms;
+    const res = u.iChannelResolution.value as THREE.Vector3[];
+    chTex.forEach((tex, i) => {
+      u[`iChannel${i}`].value = tex ?? this.black;
+      const img = tex?.image as { width?: number; height?: number } | undefined;
+      res[i].set(img?.width ?? this.width, img?.height ?? this.height, 1);
+    });
+    const params = this.params(scene, node, ctx);
+    u.uTime.value = ctx.t;
+    u.uLocalTime.value = ctx.local;
+    u.uBeat.value = ctx.beat;
+    (u.uResolution.value as THREE.Vector2).set(this.width, this.height);
+    (u.uFFT.value as THREE.Vector4).fromArray(ctx.fft);
+    u.uPrev.value = rt.pp.read.texture;
+    const dt = ctx.t - rt.lastT;
+    const stepped = dt > 0 && dt < 0.25;
+    rt.lastT = ctx.t;
+    // iTime = offset + ∫ speed (keyframed speed is integrated; a music modulator on it accumulates while playing)
+    const keyT = ctx.keyT ?? ctx.local;
+    const speedCurve = this.project!.automation[paramPath(scene.id, node.id, 'timeSpeed', 0)];
+    const baseSpeed = speedCurve?.keys.length ? evalCurve(speedCurve, keyT) : (node.params.timeSpeed?.[0] ?? 1);
+    const speed = params.timeSpeed?.[0] ?? 1;
+    rt.modTime = stepped ? rt.modTime + (speed - baseSpeed) * dt : 0;
+    const shaderTime = warpedTime(ctx.local, keyT, speedCurve, baseSpeed, params.timeOffset?.[0] ?? 0) + rt.modTime;
+    u.uTimeDelta.value = (stepped ? dt : 1 / 60) * speed;
+    u.uShaderTime.value = shaderTime;
+    u.uFrame.value = Math.max(0, Math.floor(shaderTime * 60));
+    const d = new Date();
+    (u.uDate.value as THREE.Vector4).set(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000);
+    const mouseMode = Math.round(params.mouseMode?.[0] ?? 0);
+    const mouse = mouseMode === 1 ? animatedMouse(params.mouse ?? [0.5, 0.5], (params.mouseDown?.[0] ?? 1) > 0.5, this.width, this.height) : mouseMode === 2 ? [0, 0, 0, 0] : this.mouse;
+    (u.uMouse.value as THREE.Vector4).fromArray(mouse);
+    u.uSampleRate.value = this.audio?.sampleRate ?? 44100;
+    u.uHit.value = hitPulse(ctx.hitAge ?? Infinity);
+    for (const decl of rt.prog.decls) rt.prog.setParam(decl.name, params[decl.name] ?? decl.default);
+    this.pass.render(this.renderer, mat, rt.pp.write);
+    rt.pp.swap();
+    return rt.pp.read.texture;
+  }
+
+  private evalObject(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Object3D | null {
+    const rt = this.objectRuntime(node);
+    if (!rt) return null;
+    if (rt instanceof ModelRuntime) rt.setSource(this.models.get(String(node.data.assetId ?? '')) ?? null);
+    if (rt.deform) this.compileDeform(node);
+    if (rt instanceof ArrayRuntime || rt instanceof ParticleRuntime) {
+      // the object wired into the "object" input: copied by an Array, lends its shape to Particles
+      const e = inputEdges(scene.graph, node.id, 'object')[0];
+      const src = e && !this.evaluatingObjects.has(e.from) ? nodeById(scene.graph, e.from) : undefined;
+      let srcObj: THREE.Object3D | null = null;
+      if (src) {
+        this.evaluatingObjects.add(node.id);
+        try {
+          srcObj = this.evalObject(scene, src, ctx);
+        } finally {
+          this.evaluatingObjects.delete(node.id);
+        }
+      }
+      if (rt instanceof ArrayRuntime) rt.setSource(srcObj, src?.type === 'mesh' ? Math.round(this.frameParams.get(src.id)?.shape?.[0] ?? 2) : null);
+      else rt.setSource(srcObj);
+    }
+    const params = this.params(scene, node, ctx);
+    if (rt instanceof ParticleRuntime) this.emitParticles(scene, node, rt, params, ctx);
+    if (rt.deform) {
+      updateDeformUniforms(rt.deform, ctx, params);
+      // image input: another node's output mapped onto the surface (a loop back to this Render 3D = previous frame)
+      rt.deform.setImage(this.inputImage(scene, node.id, 'image', ctx), params, [this.width, this.height], ctx.local);
+    }
+    rt.update(params, ctx, node.data);
+    rt.deform?.setRoot(rt.object);
+    this.frameObjects.set(node.id, rt.object);
+    return rt.object;
+  }
+
+  private render3D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'render3d') {
+      if (rt) this.disposeImageRuntime(rt);
+      rt = { kind: 'render3d', scene: new THREE.Scene(), msaa: makeTarget(this.width, this.height, { depth: true, samples: 4 }), pp: new PingPong(this.width, this.height), tonemap: createTonemapMaterial() };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const r3d = rt;
+    const p = this.params(scene, node, ctx);
+    const background = this.inputImage(scene, node.id, 'background', ctx);
+
+    // objects: keep the three.js scene's children in sync with the wired nodes
+    const wanted = new Set<THREE.Object3D>();
+    const physical: PhysicsObject[] = [];
+    for (const e of inputEdges(scene.graph, node.id, 'objects')) {
+      const from = nodeById(scene.graph, e.from);
+      const obj = from && this.evalObject(scene, from, ctx);
+      if (!obj) continue;
+      wanted.add(obj);
+      const objRt = this.objectRuntimes.get(from.id);
+      if (objRt && usesPhysics(from)) physical.push({ node: from, rt: objRt, deps: upstreamObjects(scene, from) });
+    }
+    for (const child of [...r3d.scene.children]) if (!wanted.has(child)) r3d.scene.remove(child);
+    for (const obj of wanted) if (obj.parent !== r3d.scene) r3d.scene.add(obj);
+    this.simulate(scene, node, r3d, physical, ctx);
+    // physics may have moved whole objects: whole-object deforms follow them
+    for (const o of physical) o.rt.deform?.setRoot(o.rt.object);
+
+    const camEdge = inputEdges(scene.graph, node.id, 'camera')[0];
+    const camNode = camEdge && nodeById(scene.graph, camEdge.from);
+    let camRt = this.defaultCamera;
+    let camParams = {};
+    if (camNode) {
+      camRt = this.cameraRuntimes.get(camNode.id) ?? new CameraRuntime();
+      this.cameraRuntimes.set(camNode.id, camRt);
+      camParams = this.params(scene, camNode, ctx);
+    }
+    const sceneCamera = camRt.update(camParams, ctx, this.width / this.height);
+    if (camNode) this.frameCameras.set(camNode.id, sceneCamera);
+    const view = this.editorView;
+    let camera = sceneCamera;
+    if (view) {
+      camera = view.camera;
+      if (camera.aspect !== this.width / this.height) {
+        camera.aspect = this.width / this.height;
+        camera.updateProjectionMatrix();
+      }
+    }
+    this.lastCamera = camera;
+    this.lastSceneCamera = sceneCamera;
+    if (view?.underlay) r3d.scene.add(view.underlay);
+
+    const env = p.environment?.[0] ?? 1;
+    const assetEnv = node.data.envAssetId ? this.assetEnvironment(String(node.data.envAssetId)) : null;
+    r3d.scene.environment = env > 0 ? (assetEnv?.env ?? this.environment()) : null;
+    r3d.scene.environmentIntensity = env;
+    r3d.scene.environmentRotation.set(0, ((p.envRotation?.[0] ?? 0) * Math.PI) / 180, 0);
+    const sky = assetEnv && (p.sky?.[0] ?? 0) > 0.5 ? assetEnv.sky : null;
+    r3d.scene.background = sky;
+    r3d.scene.backgroundRotation.copy(r3d.scene.environmentRotation);
+    r3d.scene.backgroundIntensity = env > 0 ? env : 1;
+    r3d.scene.backgroundBlurriness = p.skyBlur?.[0] ?? 0;
+    const fog = p.fogDensity?.[0] ?? 0;
+    if (fog > 0) {
+      if (!(r3d.scene.fog instanceof THREE.FogExp2)) r3d.scene.fog = new THREE.FogExp2(0x000000, fog);
+      (r3d.scene.fog as THREE.FogExp2).density = fog;
+      r3d.scene.fog.color.fromArray(p.fogColor ?? [0, 0, 0]);
+    } else r3d.scene.fog = null;
+
+    const r = this.renderer;
+    r.setRenderTarget(r3d.msaa);
+    r.setClearColor(0x000000, 0);
+    r.clear();
+    r.render(r3d.scene, camera);
+    if (view?.underlay) r3d.scene.remove(view.underlay);
+    r.setClearColor(0x000000, 1);
+
+    const u = r3d.tonemap.uniforms;
+    u.tScene.value = r3d.msaa.texture;
+    u.tBg.value = background ?? this.black;
+    u.useBg.value = !!background;
+    (u.bgColor.value as THREE.Vector3).fromArray(p.background ?? [0, 0, 0]);
+    u.exposure.value = p.exposure?.[0] ?? 1;
+    u.mode.value = Math.round(p.toneMapping?.[0] ?? 2);
+    this.pass.render(r, r3d.tonemap, r3d.pp.write);
+    r3d.pp.swap();
+    return r3d.pp.read.texture;
+  }
+
+  private renderImageNode(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'image') {
+      if (rt) this.disposeImageRuntime(rt);
+      const image = new ImageNodeRuntime(this.width, this.height);
+      rt = { kind: 'image', image, pp: image.pp };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const p = this.params(scene, node, ctx);
+    const tile = Math.round(p.tile?.[0] ?? 0);
+    const tex = this.imageTexture({
+      kind: 'image',
+      assetId: String(node.data.assetId ?? ''),
+      filter: (p.pixelated?.[0] ?? 0) > 0.5 ? 'nearest' : 'mipmap',
+      wrap: tile === 1 ? 'repeat' : tile === 2 ? 'mirror' : 'clamp',
+    });
+    return rt.image.render(this.renderer, this.pass, tex, [this.width, this.height], p, ctx.local);
+  }
+
+  /** Environment lighting + sky from an image asset (an equirectangular panorama, ideally HDR / EXR). */
+  private assetEnvironment(assetId: string): { env: THREE.Texture; sky: THREE.Texture } | null {
+    const cached = this.assetEnvs.get(assetId);
+    if (cached) return cached;
+    const base = this.images.get(assetId);
+    if (!base) return null;
+    const sky = base.clone();
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    sky.wrapS = THREE.RepeatWrapping;
+    sky.colorSpace = base.type === THREE.UnsignedByteType ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+    sky.needsUpdate = true;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const env = pmrem.fromEquirectangular(sky).texture;
+    pmrem.dispose();
+    const made = { env, sky };
+    this.assetEnvs.set(assetId, made);
+    return made;
+  }
+
+  /** Rigid-body physics of a Render 3D: step to this frame's time and move the dynamic objects. */
+  private simulate(scene: Scene, node: GraphNode, r3d: Render3DRuntime, objects: PhysicsObject[], ctx: FrameCtx): void {
+    if (!objects.length) {
+      r3d.physics?.dispose();
+      r3d.physics = undefined;
+      return;
+    }
+    const RAP = rapier();
+    if (!RAP) {
+      // first use: load the engine in the background; until then the objects stay at their keyframed pose
+      if (!this.physicsLoading) this.physicsLoading = loadRapier().then(() => this.onPhysicsReady?.(), () => undefined);
+      return;
+    }
+    r3d.physics ??= new PhysicsSim(RAP);
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const fftCache = { t: Number.NaN, fft: [0, 0, 0, 0] as [number, number, number, number] };
+    const modsAt = (t: number) => {
+      const song = t + songOffset;
+      if (song !== fftCache.t) fftCache.fft = fftBands(this.audio, song), (fftCache.t = song);
+      return { fft: fftCache.fft, beat: beatAt(song, project.bpm, project.beatOffset), beatsPerBar: project.beatsPerBar, hitAge: this.hits ? ageOf(this.hits, song) : Infinity, trackerAge: this.trackerAt(song) };
+    };
+    const hasMods = (n: GraphNode) => {
+      const prefix = `${scene.id}/${n.id}/`;
+      return !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
+    };
+    const host: PhysicsHost = {
+      paramsAt: (n, t) => resolveParams(project, scene.id, n, t, hasMods(n) ? modsAt(t) : undefined),
+      poseAt: (objs, t) => {
+        const m = modsAt(t);
+        for (const o of objs) {
+          o.rt.update(resolveParams(project, scene.id, o.node, t, m), { t: t + songOffset, local: t, beat: m.beat, fft: m.fft, hitAge: m.hitAge }, o.node.data);
+          o.rt.object.updateMatrixWorld(true);
+        }
+      },
+    };
+    // parts (letters, loaded model meshes) must exist before bodies are made; a change rebuilds the world
+    // hits and tracker events steer modulated motion (push, kinematic keys), so a change to them starts over too
+    let partsKey = `sync${this.syncGen};`;
+    for (const o of objects) {
+      const parts = o.rt.physicsParts ? o.rt.physicsParts((this.frameParams.get(o.node.id)?.perLetter?.[0] ?? 1) > 0.5) : [o.rt.object];
+      let meshes = 0;
+      o.rt.object.traverse((c) => void ((c as THREE.Mesh).isMesh && meshes++));
+      partsKey += `${o.node.id}:${parts.map((x) => x.id).join(',')}:${meshes};`;
+    }
+    const rebuilt = r3d.physics.update(project, scene, node, objects, ctx.local, host, partsKey);
+    if (rebuilt) for (const o of objects) o.rt.update(this.frameParams.get(o.node.id) ?? {}, ctx, o.node.data); // back to this frame's pose
+    r3d.physics.apply();
+  }
+
+  /** Particles: bring the emitter's birth records up to this frame (deterministic, see render/particles.ts). */
+  private emitParticles(scene: Scene, node: GraphNode, rt: ParticleRuntime, params: ParamValues, ctx: FrameCtx): void {
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const prefix = `${scene.id}/${node.id}/`;
+    const hasMods = !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
+    const host: EmitHost = {
+      paramsAt: (t) => {
+        const song = t + songOffset;
+        const mods = hasMods
+          ? { fft: fftBands(this.audio, song), beat: beatAt(song, project.bpm, project.beatOffset), beatsPerBar: project.beatsPerBar, hitAge: this.hits ? ageOf(this.hits, song) : Infinity, trackerAge: this.trackerAt(song) }
+          : undefined;
+        return resolveParams(project, scene.id, node, t, mods);
+      },
+      beatAt: (t) => beatAt(t + songOffset, project.bpm, project.beatOffset),
+      hitAgeAt: (t) => (this.hits ? ageOf(this.hits, t + songOffset) : Infinity),
+    };
+    // bursts on beats / hits depend on where the clip sits in the song
+    const cached = this.emitSigs.get(node.id);
+    let signature: string;
+    if (cached && cached.project === project && cached.songOffset === songOffset && cached.sync === this.syncGen) signature = cached.value;
+    else {
+      signature = emitSignature(project, scene.id, node, [Math.round(songOffset * 1000), this.syncGen]);
+      this.emitSigs.set(node.id, { project, songOffset, sync: this.syncGen, value: signature });
+    }
+    rt.simulate(ctx.local, host, signature, params);
+  }
+
+  /** Resolves once everything the project needs to render is loaded (the physics engine). Await before exporting. */
+  async prepare(): Promise<void> {
+    const project = this.project;
+    if (project?.scenes.some((s) => s.graph.nodes.some(usesPhysics))) await loadRapier();
+  }
+
+  private renderScroller(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'scroller') {
+      if (rt) this.disposeImageRuntime(rt);
+      const scroller = new ScrollerRuntime(this.width, this.height);
+      rt = { kind: 'scroller', scroller, pp: scroller.pp };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const bg = this.inputImage(scene, node.id, 'image', ctx);
+    return rt.scroller.render(this.renderer, this.pass, bg, [this.width, this.height], this.params(scene, node, ctx), node.data, ctx.local);
+  }
+
+  private renderBloom(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'bloom') {
+      if (rt) this.disposeImageRuntime(rt);
+      rt = { kind: 'bloom', bloom: new Bloom(this.width, this.height), pp: new PingPong(this.width, this.height) };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const input = this.inputImage(scene, node.id, 'image', ctx);
+    if (!input) return null;
+    const p = this.params(scene, node, ctx);
+    rt.bloom.render(this.renderer, this.pass, input, [this.width, this.height], rt.pp.write, {
+      threshold: p.threshold?.[0] ?? 0.6,
+      strength: p.strength?.[0] ?? 0.8,
+      radius: p.radius?.[0] ?? 0.6,
+      tint: p.tint ?? [1, 1, 1],
+    });
+    rt.pp.swap();
+    return rt.pp.read.texture;
+  }
+
+  // ---------- frame ----------
+
+  renderAt(t: number): FrameInfo {
+    const project = this.project;
+    const fft = fftBands(this.audio, t);
+    const beat = project ? beatAt(t, project.bpm, project.beatOffset) : 0;
+    const hitAge = this.hits ? ageOf(this.hits, t) : Infinity;
+    const trackerAge = this.trackerAt(t);
+    const info: FrameInfo = { t, beat, fft, sceneId: null, hitAge, trackerAge };
+    this.lastFrame = info;
+    this.frameParams.clear();
+    this.frameObjects.clear();
+    this.frameCameras.clear();
+    this.lastCamera = this.lastSceneCamera = null;
+    this.memo.clear();
+    this.evaluating.clear();
+    const r = this.renderer;
+    r.setClearColor(0x000000, 1);
+    const clips = project ? activeClips(project, t) : [];
+    const top = clips[0];
+    const topScene = top && project!.scenes.find((s) => s.id === top.sceneId);
+    if (!project || !top || !topScene) {
+      r.setRenderTarget(null);
+      r.clear();
+      return info;
+    }
+    info.sceneId = topScene.id;
+    const topTex = this.evalSceneOutput(topScene.id, { t, local: clipLocalTime(top, t), beat, fft, hitAge, trackerAge });
+
+    // transitions: blend the top clip in at its start / out at its end, against the clip below (or black)
+    const end = top.start + top.duration;
+    const tin = top.transition;
+    const tout = top.transitionOut;
+    const mIn = tin && tin.type !== 'cut' && tin.duration > 0 && t < top.start + tin.duration ? (t - top.start) / tin.duration : 1;
+    const mOut = tout && tout.type !== 'cut' && tout.duration > 0 && t > end - tout.duration ? (end - t) / tout.duration : 1;
+    const mix = Math.max(0, Math.min(mIn, mOut));
+    const tr = mIn <= mOut ? tin : tout;
+    let under: THREE.Texture | null = null;
+    if (mix < 1 && tr && tr.type !== 'fadeblack') {
+      const below = clips[1];
+      if (below && below.sceneId !== topScene.id) under = this.evalSceneOutput(below.sceneId, { t, local: clipLocalTime(below, t), beat, fft, hitAge, trackerAge });
+    }
+
+    const cu = this.composite.uniforms;
+    cu.uA.value = under ?? this.black;
+    cu.uB.value = topTex ?? this.black;
+    cu.uMix.value = mix;
+    cu.uType.value = mix >= 1 || !tr ? 0 : TRANSITION_CODES[tr.type];
+    // master fade (global, song time)
+    const video = project.master.find((n) => n.type === 'video');
+    const vp = video ? resolveParams(project, MASTER_SCOPE, video, t, { fft, beat, beatsPerBar: project.beatsPerBar, hitAge, trackerAge }) : {};
+    cu.uFade.value = vp.fade?.[0] ?? 0;
+    (cu.uFadeColor.value as THREE.Vector3).fromArray(vp.fadeColor ?? [0, 0, 0]);
+    (cu.uResolution.value as THREE.Vector2).set(this.width, this.height);
+    this.pass.render(r, this.composite, null);
+    return info;
+  }
+
+  /**
+   * VJ mode: render scenes by their own running time instead of the timeline, with live audio values.
+   * Composes b over a exactly like timeline transitions do.
+   */
+  renderLive(f: LiveFrame): FrameInfo {
+    const info: FrameInfo = { t: f.t, beat: f.beat, fft: f.fft, sceneId: f.b?.sceneId ?? f.a?.sceneId ?? null, hitAge: f.hitAge };
+    this.lastFrame = info;
+    this.frameParams.clear();
+    this.frameObjects.clear();
+    this.frameCameras.clear();
+    this.lastCamera = this.lastSceneCamera = null;
+    this.memo.clear();
+    this.evaluating.clear();
+    // live audio texture for 'Music' channels (marking it current so the song analysis isn't used)
+    if (f.audioTex && f.audioTex.length >= this.audioData.length) this.audioData.set(f.audioTex.subarray(0, this.audioData.length));
+    else (this.audioData.fill(0, 0, AUDIO_TEX_WIDTH), this.audioData.fill(128, AUDIO_TEX_WIDTH));
+    this.audioTex.needsUpdate = true;
+    this.audioFrameT = f.t;
+    const r = this.renderer;
+    r.setClearColor(0x000000, 1);
+    if (!this.project) {
+      r.setRenderTarget(null);
+      r.clear();
+      return info;
+    }
+    const ctxOf = (s: LiveScene) => ({ t: f.t, local: s.local, keyT: s.keyT, beat: f.beat, fft: f.fft, hitAge: f.hitAge });
+    const texB = f.b ? this.evalSceneOutput(f.b.sceneId, ctxOf(f.b)) : null;
+    const texA = f.a && f.mix < 1 && f.a.sceneId !== f.b?.sceneId ? this.evalSceneOutput(f.a.sceneId, ctxOf(f.a)) : null;
+    const cu = this.composite.uniforms;
+    let mix = Math.max(0, Math.min(1, f.mix));
+    let A = texA ?? this.black;
+    let B = texB ?? this.black;
+    if (f.type === 'fadeblack' && mix < 1) {
+      // first half: a fades to black; second half: b fades in from black
+      if (mix < 0.5) (B = this.black), (mix *= 2);
+      else (A = this.black), (mix = (mix - 0.5) * 2);
+    }
+    cu.uA.value = A;
+    cu.uB.value = B;
+    cu.uMix.value = mix;
+    cu.uType.value = f.mix >= 1 ? 0 : TRANSITION_CODES[f.type];
+    cu.uFade.value = f.fade;
+    (cu.uFadeColor.value as THREE.Vector3).fromArray(f.fadeColor);
+    (cu.uResolution.value as THREE.Vector2).set(this.width, this.height);
+    this.pass.render(r, this.composite, null);
+    return info;
+  }
+
+  dispose(): void {
+    for (const rt of this.imageRuntimes.values()) this.disposeImageRuntime(rt);
+    for (const rt of this.objectRuntimes.values()) rt.dispose();
+    for (const t of [...this.images.values(), ...this.imageVariants.values()]) t.dispose();
+    this.envMap?.dispose();
+    this.composite.dispose();
+    this.black.dispose();
+    this.audioTex.dispose();
+    this.pass.dispose();
+    this.renderer.dispose();
+    setFontListener(null);
+  }
+}
+
+/** Object nodes feeding a node through "object" inputs (an Array's source, and its source...). */
+function upstreamObjects(scene: Scene, node: GraphNode): GraphNode[] {
+  const out: GraphNode[] = [];
+  const seen = new Set([node.id]);
+  let cur: GraphNode | undefined = node;
+  while (cur) {
+    const e: GraphEdge | undefined = inputEdges(scene.graph, cur.id, 'object')[0];
+    const next: GraphNode | undefined = e && !seen.has(e.from) ? nodeById(scene.graph, e.from) : undefined;
+    if (next) (seen.add(next.id), out.push(next));
+    cur = next;
+  }
+  return out;
+}
