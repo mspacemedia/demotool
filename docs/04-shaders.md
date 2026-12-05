@@ -149,8 +149,19 @@ What you get:
 Check the licence of shaders you paste. Many Shadertoy shaders are CC BY-NC-SA, which doesn't allow commercial use.
 
 ## Presets
-Forty-eight presets are built in, all with `[expose]` controls:
+Fifty-eight presets are built in, all with `[expose]` controls:
 
+- **Basics:** plain building blocks.
+  - **Solid colour:** one colour (and alpha) over the whole screen.
+  - **Gradient – 2 point:** a linear gradient between two coloured points. Move the points to set its angle and length. **steps** splits it into flat bands; **beyond the points** clamps, repeats or mirrors it, and **scroll** slides the colours along.
+  - **Gradient – 3 point** and **Gradient – 4 point:** three or four coloured points blended across the screen. The 4-point gradient starts with one colour per corner and stays a smooth four-colour blend when you move the corners (*Corners*); *Soft* blends by distance to each point instead. **drift** (3-point) moves the points in slow circles, **hue spin** (4-point) passes the colours round the corners.
+  - **Gradient – radial / angular:** radial, conic, diamond or square, with 2–4 colour stops at keyframeable positions.
+  - All gradients can **blend in** *Linear light*, which mixes colours the way light does (red to green passes through yellow, not brown), and **dither** hides banding.
+  - **Tiles:** square, brick, hexagon or triangle tiles with grout, bevel, random colours (**B share**, **variation**, **seed**) and a **beat flash**. **mosaic of input** colours each tile from the image wired into iChannel0.
+  - **Pattern:** checker, grid lines, stripes or dots in two colours, with rotation and scroll.
+  - **Noise:** value, Perlin, fractal (fBm), ridged, turbulence or cells (Worley), mapped to two colours. **evolve speed** animates it.
+  - **Shape:** a circle, rectangle, polygon, star, ring or cross with fill, stroke, glow and rounded corners. **transparent background** leaves only the shape, to merge over other layers.
+  - **Test card:** colour bars, a grey ramp, a grid, a circle and safe-area frames, to check a screen or projector.
 - **Classic:** plasma, plasma rings, rotozoomer, texture tunnel, starfield, copper bars, twister, fire, metaballs, Julia, dot sphere, Truchet, matrix rain, moiré, sunburst, DNA helix, lightning, fractal flame, fractal tree (L-system), Mandelbrot zoom, neon ribbons.
 - **Backdrop:** Voronoi, checker floor, synthwave mountains, hex grid, spiral galaxy, aurora, clouds, water caustics, volumetric nebula.
 - **3D (raymarched):** block tunnel, infinite spheres, Kaliset flight, **Menger sponge flythrough**, ring wormhole, Mandelbulb, Mandelbox, black hole, raymarched city, ferrofluid.

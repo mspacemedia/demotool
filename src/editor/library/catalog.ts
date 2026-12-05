@@ -41,14 +41,14 @@ const FX_GROUP: Record<string, string> = {
   blur: 'Blur & sharpen', sharpen: 'Blur & sharpen', zoomblur: 'Blur & sharpen',
   glitch: 'Glitch & motion', rgbsplit: 'Glitch & motion', displace: 'Glitch & motion', trails: 'Glitch & motion', strobe: 'Glitch & motion', heathaze: 'Glitch & motion', pixelsort: 'Glitch & motion',
   slitscan: 'Time', timedisplace: 'Time', echo: 'Time', opticalflow: 'Time', datamosh: 'Time',
-  kaleido: 'Geometry', mirror: 'Geometry',
+  kaleido: 'Geometry', mirror: 'Geometry', transform2d: 'Geometry', lens: 'Geometry', swirl: 'Geometry', polar: 'Geometry', godrays: 'Look', emboss: 'Stylise', sketch: 'Stylise',
   edges: 'Edges', morphology: 'Edges',
   scroller: 'Text', text2d: 'Text',
-  merge: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
+  merge: 'Compositing', transition: 'Compositing', lumakey: 'Compositing', blendmask: 'Compositing', silhouette: 'Compositing', displacemap: 'Compositing', chromakey: 'Compositing',
   dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -66,6 +66,8 @@ const FX_DESC: Record<string, string> = {
   retro: 'The picture as an Amiga, Atari ST, C64, Spectrum, CPC, MSX, PC or Game Boy would show it: resolution, palette, colour cells, dither',
   lut: 'Colour grade from a .cube or PNG lookup table (import it in Assets)',
   chromakey: 'Remove a green or blue screen, with spill removal',
+  transition: 'Switch between two pictures (iChannel0 to iChannel1): wipe, iris, blinds, dissolve, pixelate, slide. Key the progress',
+  lumakey: 'Dark (or bright) parts become see-through, for merging over other layers',
 };
 const FX_ICON: Record<string, [string, string]> = {
   dof: ['◎', '#7fd0ff'], ssao: ['◐', '#9aa7b8'], depthfog: ['≋', '#a9c3d6'], velocityblur: ['➠', '#ffb36a'], objectmatte: ['◧', '#8be0a8'], bloomEmission: ['✺', '#ffd36a'],

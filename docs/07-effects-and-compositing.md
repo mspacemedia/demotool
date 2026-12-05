@@ -5,6 +5,7 @@ Effects are shader nodes that take an image on `iChannel0` and output a changed 
 
 Available effects:
 - **Look:** bloom, vignette, film grain, outer glow, and:
+  - **God rays:** light shafts streaming from **light position** out of the bright parts of the picture (brighter than **threshold**). **length**, **decay** and **ray colour** shape them; **bass boost** pumps them on the bass.
   - **Film emulation:** a film stock (warm negative, cool slide, bleach bypass, cross-processed, black & white), **halation** (the red-orange glow film gets around highlights), gate weave, flicker, grain that is strongest in the midtones, and dust and scratches. Weave, flicker, grain and dust change **film fps** times a second (24 by default).
   - **Anamorphic flare:** long horizontal streaks from lights brighter than **threshold**, like a widescreen lens. **keep colour** chooses between the classic blue streak and the light's own colour; **ghosts** add lens reflections mirrored through the centre.
 - **Colour:** colour grade, duotone, LUT ([LUTs](#luts)), and:
@@ -30,13 +31,19 @@ Available effects:
   - **Motion blur / echo:** *smear* averages the last **length** frames; *echoes* leaves a number of fading copies. **blend** can also be lighten (bright trails) or add.
   - **Optical flow:** shows how the picture moves, as colours (direction = hue), as a displacement map (grey = still) to wire into Displace by map, or over the picture. **window** is the area each estimate looks at.
   - **Datamosh:** the broken-video look. While **mosh** is on, the picture freezes and is dragged in blocks along the motion of the live picture. Turn **mosh** off for a frame to show a clean picture (keyframe it), or switch on **restart on hits**. **bleed** lets some of the live picture through. It is a simulation, so a jump shows the same frames as playing.
-- **Geometry:** kaleidoscope, mirror.
+- **Geometry:** kaleidoscope, mirror, and:
+  - **Transform 2D:** move, zoom, stretch, rotate and spin the picture around a **pivot**, and scroll it. **outside the picture** leaves it transparent, repeats it (tiles), mirrors it or stretches the edge pixels.
+  - **Lens distortion:** barrel (above 0) or pincushion (below 0), or a fisheye, with **colour fringe** towards the edges and a vignette. **fill the frame** zooms in so a barrel leaves no empty corners.
+  - **Swirl:** twists the picture around a **center**, most in the middle. **speed** keeps it turning; **bass twist** adds more on the bass.
+  - **Polar coordinates:** wraps the picture into a circle, or unrolls a circle into a strip. **morph** blends between the plain and the wrapped picture.
 - **Blur and sharpen:**
   - **Blur** has four modes: Gaussian, directional (motion, with an angle), tilt-shift (a sharp band, set by **focus position** and **focus size**, and slanted by **angle**) and lens (a sharp point, set by **focus centre**). **Radius** is in pixels at 1080p and can be keyframed up to 200 at almost no extra cost. **Bass blur** widens it on the bass.
   - **Sharpen / clarity** has two modes: *Sharpen* for fine detail, and *Clarity* for local contrast over a wider radius. **Threshold** leaves grain and noise alone, **limit** stops halos at strong edges, and **luma only** avoids colour fringes.
 - **Edges:** neon edges, and **grow / shrink** (morphology): dilate grows bright areas, erode grows dark ones, outline keeps only the edges. *By brightness* moves whole pixels (no new colours). To remove small bright specks, chain an Erode and then a Dilate with the same radius; to fill small dark holes, the other way round.
 - **Stylise:**
   - **Painterly (Kuwahara):** flat areas turn into brush strokes while edges stay sharp. **anisotropy** stretches the strokes along edges and flowing lines; **sharpness** makes the strokes crisper.
+  - **Emboss:** raised relief lit from **light angle**, grey or over the original colours (**keep colour**).
+  - **Sketch (line art):** ink lines on paper from the picture's edges, with hatching in the shadows, paper grain, and **boil** for a wobbly hand-drawn look.
   - **Riso print:** the picture separated into two or three spot inks (pink, blue and yellow to start), each screened as dots or grain and slightly out of register, on textured paper. Each ink has its own **angle** for the dot screen. **jitter** shifts the layers every frame.
 - **Rhythm:** beat strobe / invert.
 - **Text:** plain text and the sine scroller.
@@ -49,7 +56,9 @@ Available effects:
   - **Scroller:** the sine scroller. Its **mirror** adds a water-style reflection. **mirror offset** sets how far below the text the water line is (in text heights; raise it when a big wave dips the letters into their reflection, and raise **y** with it if the reflection goes off-screen), and **mirror fade** sets how far down the reflection reaches. **fade in** and **fade out** fade the letters where they enter and where they leave: the screen edges on a line, the ends of the arc on a circle (as a fraction of the path; they swap with a negative speed).
   - **Path → Circle** runs the text round a ring instead of across the screen. **centre** and **radius** place the ring (the middle of the letters sits on it), **arc** shows only part of it (180 = a half circle), and **arc position** says where that part is (90 = top, -90 = bottom; animate it to swing the arc round). **facing**: *Outward* letters stand on the ring and read clockwise; *Inward* letters hang inside it and read along the bottom. **squash** flattens the ring into an ellipse, like a ring seen at an angle.
   - Speed, loop, gap, size, wave (now along the ring, in and out), outline, shadow, rainbow and opacity all work on the ring. On a full ring the gap stretches a little so that a whole number of repeats fits round it with no seam; a text longer than the ring has a start and an end, which **fade in** / **fade out** soften. The mirror only applies to the line.
-- **Compositing:** merge layers, blend / mask, displace by map, **silhouette** and **chroma key**.
+- **Compositing:** merge layers, blend / mask, displace by map, **transition**, **luma key**, **silhouette** and **chroma key**.
+  - **Transition:** switches from the picture on **iChannel0** to the one on **iChannel1** as **progress** goes from 0 to 1 (keyframe it): crossfade, wipe, iris, blinds, noise dissolve, pixelate, slide, diamonds or clock. **angle** turns wipes, blinds and slides, **softness** blurs the edge, and **edge width** draws a coloured line along it.
+  - **Luma key:** makes dark parts see-through (or bright ones, with **invert**), to merge the layer over others with *Normal + use alpha*. **show matte** shows the key in black and white while you tune it.
   - **Silhouette (shape only):** keeps only the shape of its input and drops its texture and shading. The shape comes from the input's alpha (the objects of a Render 3D, a keyed layer) or its brightness. **fill with** a colour, a picture on iChannel1, the original picture (a cut-out), or white on black (a mask for Blend / mask or Displace by map). **grow** fattens or thins the shape, **outline** draws a line round it, and with a transparent **background** its alpha is the shape, so Merge layers can put it over another scene. To fill a 3D figure with a pattern: Render 3D → Silhouette, fill with *Picture on iChannel1*, and wire the pattern into iChannel1.
   - **Chroma key:** removes a green or blue screen. Pick the **key colour**, then raise **tolerance** until the background is gone and **softness** until the edges look natural; **spill** takes the green cast off edges and hair, and **edge shrink** eats into the edge. **Output** gives the picture with alpha (put it over something with Merge layers, Normal + use alpha), the picture over iChannel1, or the matte itself (white = kept) to check the key.
 

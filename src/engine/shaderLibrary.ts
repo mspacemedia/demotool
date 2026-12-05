@@ -4,11 +4,12 @@ import { FEEDBACK_SHADER, TUNNEL_SHADER } from './defaultShaders';
 import { MORE_PRESETS } from './shaderLibrary2';
 import { GEN_PRESETS } from './shaderLibrary3';
 import { SIM_PRESETS } from './shaderLibrary4';
+import { BASIC_PRESETS } from './shaderLibrary5';
 
 export interface ShaderPreset {
   key: string;
   label: string;
-  category: 'Classic' | '3D' | 'Audio' | 'Backdrop' | 'Simulation';
+  category: 'Basics' | 'Classic' | '3D' | 'Audio' | 'Backdrop' | 'Simulation';
   code: string;
   /** default iChannel bindings, e.g. the music for audio-reactive presets */
   channels?: ChannelBinding[];
@@ -608,6 +609,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   },
 ];
 
+SHADER_PRESETS.unshift(...BASIC_PRESETS);
 SHADER_PRESETS.push(...MORE_PRESETS, ...GEN_PRESETS, ...SIM_PRESETS);
 
 export function presetByKey(key: string): ShaderPreset | undefined {
