@@ -20,17 +20,28 @@ In the Inspector, each param has a key button:
 2. Move the playhead to where it ends.
 3. Drag the object or change the numbers. A second key is set.
 
+Use **Previous keyframe** and **Next keyframe** in the transport bar, or press `[` and `]`, to pause on the selected node’s keys. A selection without node keys uses the scene’s keys. In Curves, the buttons and shortcuts follow the displayed curves.
+
 **Keys belong to the scene.** They're stored relative to the scene's start, so moving a clip moves its animation with it. A scene used by two clips animates the same way in both. Master Audio/Video keys are in song time.
 
+### Copy values between nodes
+
+Select the source node and position the playhead where you want to sample its values. Click **Copy values** in the Inspector, or press Ctrl/Cmd+C with the node's parameters focused. Select the destination node, move the playhead if needed, then click **Paste keys…** or press Ctrl/Cmd+V. Choose the matching parameters to key and confirm. The paste uses the playhead time shown in the dialog and takes one undo step.
+
+Right-click the node heading for the same commands. Right-click a parameter label to copy just that value or open the paste checklist with that parameter selected. The snapshot uses the values shown in the Inspector, including their keyframed values at the source playhead. Music and signal modulation continue to run on the destination.
+
 ## Curves
-The **Curves** panel shows the selected param's keyframes. Click an animated param's name to open it.
+The **Curves** panel shows the selected param's keyframes. Click an animated param's name to open it. Enable **All components** to see its animated axes or color channels together.
 
 | Action | How |
 |---|---|
-| Add a key | double-click |
-| Move keys | drag |
-| Change interpolation | right-click a key: step → linear → smooth → ramp |
-| Delete | select and press Del |
+| Add a key to the chosen curve | Double-click empty space |
+| Select several keys | Drag a box from empty space. Hold Shift to add to the selection, or Ctrl/Cmd-click to toggle individual keys. |
+| Select every key on the displayed curves | Click **Select all**, or press Ctrl/Cmd+A with the plot focused |
+| Move the selected keys together | Drag a selected key. Hold Shift to skip time snapping. |
+| Change easing | Pick **Step**, **Linear**, **Smooth**, or **Ramp** from **Ease**. Each change affects the segment from a selected key to its next key. |
+| Cycle one key's easing | Right-click the key |
+| Delete selected keys | Press Del with the plot focused |
 
 The Curves panel scrolls and zooms in sync with the timeline.
 
@@ -112,7 +123,11 @@ Browsers can't receive OSC (it travels over UDP), so a small bridge passes it on
 | Delete | select, then Delete |
 | Zoom / scroll | Ctrl+wheel / wheel or Alt+drag |
 
-Where clips overlap, the higher track is shown.
+### Blend modes
+
+Select a scene clip and choose **Blend Mode** in the Inspector. **Normal** shows the higher clip. **Alpha Over** uses the clip's transparency. **Add**, **Screen**, and **Multiply** combine its colours with the tracks below it.
+
+For standalone titles, enable **Transparent Background** on a **2D Text** node with no image input and wire its image to **Output**. Put the base clip on a lower track, place the title clips above, and choose **Alpha Over** on each title clip. Use **Crossfade** for their entry and exit. The title clip's start, length and in-point control when its scene animation plays.
 
 ### Transitions
 Select a clip to set its **Transition in** and **Transition out** in the Inspector, with a length:

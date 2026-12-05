@@ -2,6 +2,7 @@
 // morphology and chroma key. All stateless shader nodes with the input on iChannel0, so they seek and export
 // exactly like any other shader. Effects that read textureLod(iChannel0, …) get a mipmapped copy of the input.
 import type { FxDef } from './fx';
+import { RISO_SCREEN_ANGLES } from './fx2';
 
 const head = `// Effect: input image on iChannel0. Edit freely; [expose] uniforms are animatable.
 #include "common"
@@ -338,6 +339,7 @@ uniform float contrast;
 uniform int screen;
 [expose, range(2, 40), default(6), label("dot size"), tooltip("Pixels at 1080p")]
 uniform float dotSize;
+${RISO_SCREEN_ANGLES}
 [expose, range(0, 1), default(0.35), tooltip("Patchy, uneven ink")]
 uniform float unevenness;
 [expose, header("Registration"), range(0, 20), default(4), label("offset"), tooltip("How far the ink layers sit out of line (pixels at 1080p)")]
@@ -370,6 +372,7 @@ vec3 separate(vec3 c) {
   return vec3(clamp(k, 0.0, 1.0), 0.0);
 }
 float screenInk(float cov, vec2 fragCoord, float angleDeg, float k, float scale) {
+  if (cov <= 0.0) return 0.0;
   if (screen == 2) return cov;
   float cell = dotSize * scale;
   if (screen == 1) {
@@ -380,7 +383,7 @@ float screenInk(float cov, vec2 fragCoord, float angleDeg, float k, float scale)
   float dist = length(fract(q) - 0.5);
   float rad = sqrt(cov / PI);
   float aa = 0.7 / cell;
-  return cov > 0.98 ? 1.0 : smoothstep(rad + aa, rad - aa, dist);
+  return cov > 0.98 ? 1.0 : 1.0 - smoothstep(rad - aa, rad + aa, dist);
 }
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   vec2 uv = fragCoord / iResolution.xy;
@@ -398,7 +401,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float cov = (i == 0 ? dens.x * amount1 : i == 1 ? dens.y * amount2 : dens.z * amount3);
     cov *= 1.0 - unevenness * 0.7 * fbm((uv + fi * 1.7 + seed) * vec2(3.0, 5.0));
     cov = clamp(cov, 0.0, 1.0);
-    float ink = screenInk(cov, fragCoord, i == 0 ? 15.0 : i == 1 ? 75.0 : 45.0, fi, scale);
+    float ink = screenInk(cov, fragCoord, i == 0 ? screenAngle1 : i == 1 ? screenAngle2 : screenAngle3, fi, scale);
     vec3 inkCol = i == 0 ? ink1 : i == 1 ? ink2 : ink3;
     col *= mix(vec3(1.0), inkCol, ink * 0.95);
   }

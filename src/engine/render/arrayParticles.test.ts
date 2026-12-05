@@ -1,16 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { defaultParams, MAX_ARRAY_COPIES } from '../graph/graph';
+import { FIELD_SHAPE, makeField } from '../fields';
 import { addObject, wrapInArray } from '../graph/ops';
 import type { ParamValues } from '../project';
 import { defaultProject } from '../templates';
 import { ArrayRuntime, arrayLayout } from './array';
+import { MeshRuntime } from './objects';
+import { isSurfaceMesh, OutlineSegments } from './outline';
 import { Emission, ParticleRuntime, SPAWN_HZ, type EmitHost } from './particles';
 
 const withParams = (type: string, over: ParamValues): ParamValues => ({ ...defaultParams(type), ...over });
 const ctx = (local: number, beat = 0) => ({ t: local, local, beat, fft: [0, 0, 0, 0] as [number, number, number, number] });
 
 describe('array layout', () => {
+  it('copies animated outline widths without adding stroke geometry to the mesh surfaces', () => {
+    const source = new MeshRuntime();
+    const rt = new ArrayRuntime();
+    rt.setSource(source.object, 0);
+    rt.fields = [makeField({ shape: [FIELD_SHAPE.everywhere], colour: [1, 0.5, 0.5], colourAmount: [1] }, 0)];
+    const arrayParams = withParams('array', { mode: [0], count: [2] });
+    let firstUniforms: THREE.ShaderMaterial['uniforms'] | undefined;
+    for (const width of [1, 8, 4, 1]) {
+      source.update(withParams('mesh', { shape: [0], style: [3], lineThickness: [width] }), ctx(0));
+      rt.update(arrayParams, ctx(0));
+      for (const copy of rt.object.children) {
+        expect(copy.children.filter(isSurfaceMesh)).toHaveLength(1);
+        const stroke = copy.children.find((child) => !isSurfaceMesh(child));
+        if (width === 1) expect(stroke).toBeInstanceOf(THREE.LineSegments);
+        else {
+          expect(stroke).toBeInstanceOf(OutlineSegments);
+          const { material } = stroke as OutlineSegments;
+          expect(material.linewidth).toBe(width);
+          expect(material.color.toArray()).toEqual([1, 0.5, 0.5]);
+          if (copy === rt.object.children[0]) {
+            firstUniforms ??= material.uniforms;
+            expect(material.uniforms).toBe(firstUniforms);
+          }
+        }
+      }
+    }
+    rt.dispose();
+    source.dispose();
+  });
+
   it('lays out grids, centred or growing from the position, within the copy budget', () => {
     const g = arrayLayout(withParams('array', { mode: [1], grid: [3, 2, 1], spacing: [1, 1, 1] }));
     expect(g).toHaveLength(6);

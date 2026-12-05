@@ -9,6 +9,9 @@
 // Fields that push or attract make the flight depend on where a particle has been, so then each particle is
 // stepped on a fixed grid of scene time (SPAWN_HZ) from its birth. The state is cached per particle and carried
 // forward from frame to frame; after a jump back it is recomputed from the birth, so the result is the same.
+// Bouncing on the floor and hitting objects (render/particleColliders.ts) use the same stepped flight. Colliders
+// are taken as they are posed in the frame being drawn, so particles hitting moving objects can differ slightly
+// after a jump back (playback and export always step forward and agree).
 import * as THREE from 'three';
 import { EMIT_SHAPE } from '../graph/graph';
 import { paramPath, type GraphNode, type ParamValues, type Project } from '../project';
@@ -16,6 +19,8 @@ import { hash01 } from './array';
 import type { FrameCtx, ObjectRuntime } from './objects';
 import { fieldEffect, fieldForce, newEffect, type Field } from '../fields';
 import { Flock, type FlockSettings } from './flock';
+import { collideStep, newHit, type ParticleColliders } from './particleColliders';
+import { isSurfaceMesh } from './outline';
 
 export const SPAWN_HZ = 60;
 const DT = 1 / SPAWN_HZ;
@@ -255,6 +260,32 @@ export class ParticleRuntime implements ObjectRuntime {
   /** Flock mode: the boids, stepped together */
   private flock = new Flock();
   private host: EmitHost | null = null;
+  /** objects particles bounce off (null = none), set by the engine each frame */
+  colliders: ParticleColliders | null = null;
+  private collHash = -1;
+  private collT = Number.NaN;
+  private hit = newHit();
+  private bounce = 0;
+  private friction = 0;
+  /** what a particle's collision radius depends on (set in update): shape radius at size 1, sizes, life, seed */
+  private rad = { geo: 0.5, s0: 0.08, s1: 0, sRnd: 0.3, life: 2, lifeRnd: 0.3, seed: 1 };
+
+  /** Collision radius of particle `id` (born at t0) at scene time `time`: its drawn size times its shape's radius. */
+  private radiusAt(id: number, t0: number, time: number): number {
+    const R = this.rad;
+    const L = R.life * (1 + (hash01(id, 50, R.seed) - 0.5) * 2 * R.lifeRnd);
+    const u = Math.min(1, Math.max(0, (time - t0) / Math.max(1e-3, L)));
+    return Math.max(0, (R.s0 + (R.s1 - R.s0) * u) * (1 + (hash01(id, 51, R.seed) - 0.5) * 2 * R.sRnd)) * R.geo;
+  }
+
+  /** The colliders for this frame. A change while scene time stands still (an edit, not motion) recomputes the flights. */
+  setColliders(set: ParticleColliders | null, t: number): void {
+    this.colliders = set && set.size ? set : null;
+    const h = this.colliders ? this.colliders.hash : 0;
+    if (h !== this.collHash && t === this.collT) this.flights.clear();
+    this.collHash = h;
+    this.collT = t;
+  }
 
   /** Anything that changes the stepped flight (field / motion params): when it changes, flights are recomputed. */
   setFlightSignature(sig: string): void {
@@ -301,18 +332,21 @@ export class ParticleRuntime implements ObjectRuntime {
   }
 
   /** One semi-implicit Euler step of h seconds starting at scene time `time`. */
-  private stepFlight(st: Float64Array, h: number, time: number, g: number[], drag: number, floorOn: boolean, floorY: number): void {
+  private stepFlight(st: Float64Array, h: number, time: number, g: number[], drag: number, floorOn: boolean, floorY: number, pr: number): void {
     const F = fieldForce(this.fieldsAtStep(Math.floor(time * SPAWN_HZ + 1e-6)), st[1], st[2], st[3], this.force);
+    const ax = st[1], ay = st[2], az = st[3];
     st[4] += (g[0] - drag * st[4] + F.x) * h;
     st[5] += (g[1] - drag * st[5] + F.y) * h;
     st[6] += (g[2] - drag * st[6] + F.z) * h;
     st[1] += st[4] * h;
     st[2] += st[5] * h;
     st[3] += st[6] * h;
-    if (floorOn && st[2] < floorY) {
-      st[2] = floorY;
-      st[5] = Math.max(0, st[5]);
-      const k = Math.max(0, 1 - 8 * h);
+    if (this.colliders) collideStep(this.colliders, st, ax, ay, az, this.bounce, this.friction, this.hit, pr);
+    if (floorOn && st[2] < floorY + pr) {
+      st[2] = floorY + pr;
+      st[5] = st[5] < 0 ? -st[5] * this.bounce : st[5];
+      // bouncing: friction only on the hit; resting (bounce 0): slides to a stop as before
+      const k = this.bounce > 0 && st[5] > 0.05 ? 1 - Math.min(1, this.friction) : Math.max(0, 1 - 8 * h);
       st[4] *= k;
       st[6] *= k;
     }
@@ -335,11 +369,11 @@ export class ParticleRuntime implements ObjectRuntime {
     if (!st || st[0] > K) {
       st ??= new Float64Array(7);
       st.set([k0, d[o + 1], d[o + 2], d[o + 3], d[o + 4], d[o + 5], d[o + 6]]);
-      this.stepFlight(st, k0 * DT - t0, t0, g, drag, floorOn, floorY);
+      this.stepFlight(st, k0 * DT - t0, t0, g, drag, floorOn, floorY, this.radiusAt(id, t0, t0));
       this.flights.set(id, st);
     }
     while (st[0] < K) {
-      this.stepFlight(st, DT, st[0] * DT, g, drag, floorOn, floorY);
+      this.stepFlight(st, DT, st[0] * DT, g, drag, floorOn, floorY, this.radiusAt(id, t0, st[0] * DT));
       st[0]++;
     }
     const rem = t - st[0] * DT;
@@ -367,7 +401,7 @@ export class ParticleRuntime implements ObjectRuntime {
     let geo: THREE.BufferGeometry | null = null;
     let mat: THREE.Material | THREE.Material[] | null = null;
     this.source?.traverse((o) => {
-      if (!geo && (o as THREE.Mesh).isMesh) {
+      if (!geo && isSurfaceMesh(o)) {
         geo = (o as THREE.Mesh).geometry;
         mat = (o as THREE.Mesh).material;
       }
@@ -391,6 +425,20 @@ export class ParticleRuntime implements ObjectRuntime {
     }
     const mesh = this.mesh;
     mesh.geometry = geo;
+    {
+      // collision radius at size 1: half the shape's smallest extent (a ball's radius, a cube's half side)
+      const gb = geo as THREE.BufferGeometry;
+      if (!gb.boundingBox) gb.computeBoundingBox();
+      const e = gb.boundingBox!.getSize(this.s);
+      const R = this.rad;
+      R.geo = Math.min(e.x, e.y, e.z) / 2;
+      R.s0 = f1(p, 'sizeStart', 0.08);
+      R.s1 = f1(p, 'sizeEnd', 0);
+      R.sRnd = f1(p, 'sizeRandom', 0.3);
+      R.life = f1(p, 'life', 2);
+      R.lifeRnd = f1(p, 'lifeRandom', 0.3);
+      R.seed = Math.round(f1(p, 'seed', 1));
+    }
     mesh.material = mat!;
     this.object.visible = f1(p, 'visible', 1) >= 0.5;
 
@@ -421,7 +469,9 @@ export class ParticleRuntime implements ObjectRuntime {
     const K = Math.max(0, Math.floor(t * SPAWN_HZ + 1e-6));
     if (flocking) this.flock.advance(K, e, (time) => this.flockSettings(time, p));
     else if (this.flock.n || this.flock.step) this.flock.reset();
-    const stepped = !flocking && this.fields.some((f) => f.forces);
+    this.bounce = Math.max(0, f1(p, 'bounce', 0));
+    this.friction = Math.max(0, f1(p, 'friction', 0.2));
+    const stepped = !flocking && (this.fields.some((f) => f.forces) || !!this.colliders || (floorOn && this.bounce > 0));
     if (!stepped && this.flights.size) this.flights.clear();
     const seen = stepped ? new Set<number>() : null;
     const withFields = this.fields.length > 0;
@@ -482,12 +532,13 @@ export class ParticleRuntime implements ObjectRuntime {
         py += turb * wander(id, seed, x, 1);
         pz += turb * wander(id, seed, x, 2);
       }
+      let size = Math.max(0, (s0 + (s1 - s0) * u) * (1 + (r(51) - 0.5) * 2 * sRnd));
       let landed = false;
-      if (floorOn && py < floorY) {
-        py = floorY;
+      const skin = size * this.rad.geo;
+      if (floorOn && py < floorY + skin) {
+        py = floorY + skin;
         landed = true;
       }
-      let size = Math.max(0, (s0 + (s1 - s0) * u) * (1 + (r(51) - 0.5) * 2 * sRnd));
       const k = 1 + (r(57) - 0.5) * 2 * cRnd;
       this.c.setRGB((c0[0] + (c1[0] - c0[0]) * u) * k, (c0[1] + (c1[1] - c0[1]) * u) * k, (c0[2] + (c1[2] - c0[2]) * u) * k);
       let fx: typeof this.eff | null = null;

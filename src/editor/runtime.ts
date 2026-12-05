@@ -5,7 +5,8 @@ import { Engine } from '../engine/engine';
 import { setRapierLoader } from '../engine/physics/rapier';
 import { decodeMusic, moduleInfo, setOpenmptLoader, TrackerSync } from '../engine/tracker';
 import { resolveParams } from '../engine/params';
-import { activeClip, MASTER_SCOPE, type AssetRef } from '../engine/project';
+import { modelMotions } from '../engine/modelMotion';
+import { MASTER_SCOPE, type AssetRef } from '../engine/project';
 import { beatAt, snapToBeat, timeOfBeat, Transport } from '../engine/transport';
 import { audioEnd, playbackClips, renderAudioTimeline, renderStems } from '../engine/audioMix';
 import { DEFAULT_HITS, hitStrength, hitTimes } from '../engine/hits';
@@ -31,6 +32,14 @@ export let peaks: Float32Array | null = null;
 // time subscriptions (kept outside React state so the render loop never triggers re-renders)
 type Listener = (t: number) => void;
 const listeners = new Set<Listener>();
+const outputListeners = new Set<Listener>();
+
+/** Read the completed frame before viewport helpers draw over it. */
+export function onOutputFrame(fn: Listener): () => void {
+  outputListeners.add(fn);
+  return () => { outputListeners.delete(fn); };
+}
+
 export function onTime(fn: Listener): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -45,14 +54,18 @@ export const assetLoader = new AssetLoader(engine);
 assetLoader.onModelLoaded = () => reconcileClipNames();
 assetLoader.onError = (a, err) => setAudioStatus(false, `${a.name}: ${err.message}`);
 
-/** Model nodes list their file's animation clips (for the animation dropdown); keep that in sync. */
+/** Keep the animation picker and progress parameters in sync with each linked model asset. */
 function reconcileClipNames() {
   const st = useEditor.getState();
   for (const scene of st.project.scenes) {
     for (const n of scene.graph.nodes) {
       if (n.type !== 'model') continue;
       const info = assetLoader.modelInfo.get(String(n.data.assetId ?? ''));
-      if (info && JSON.stringify(n.data.clipNames ?? []) !== JSON.stringify(info.clipNames)) st.setNodeData(n.id, { clipNames: info.clipNames }, { silent: true });
+      if (!info) continue;
+      const needsParams = modelMotions(info.clipNames).some(({ drive, progress }) => !n.params[drive] || !n.params[progress]);
+      if (needsParams || JSON.stringify(n.data.clipNames ?? []) !== JSON.stringify(info.clipNames)) {
+        st.setNodeData(n.id, { clipNames: info.clipNames }, { silent: true });
+      }
     }
   }
 }
@@ -71,8 +84,10 @@ useEditor.subscribe((s, prev) => {
   if (s.selectedSceneId !== prev.selectedSceneId && s.selectedSceneId) {
     const t = transport.time();
     const clips = s.project.timeline.clips.filter((c) => c.sceneId === s.selectedSceneId).sort((a, b) => a.start - b.start);
-    const top = activeClip(s.project, t);
-    if (clips.length && top?.sceneId !== s.selectedSceneId) transport.seek(clips[0].start + Math.min(0.5, clips[0].duration / 2));
+    if (clips.length && !clips.some((clip) => t >= clip.start && t < clip.start + clip.duration)) {
+      const clip = clips.find((item) => item.id === s.selectedClipId) ?? clips[0];
+      transport.seek(clip.start + Math.min(0.5, clip.duration / 2));
+    }
   }
 });
 
@@ -329,7 +344,8 @@ function loop() {
     return;
   }
   const t = transport.time();
-  engine.renderAt(t);
+  engine.renderAt(t, engine.editorView ? useEditor.getState().selectedSceneId : undefined);
+  for (const fn of outputListeners) fn(t);
   applyMasterParams(t);
   scheduleMetronome(t);
   for (const fn of listeners) fn(t);

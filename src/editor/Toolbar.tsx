@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { ExportDialog } from './ExportDialog';
 import { ViewMenu } from './ViewMenu';
+import { KeyframeButtons } from './KeyframeButtons';
 import { tapTempo } from '../engine/beat';
 import { MUSIC_ACCEPT } from '../engine/tracker';
 import { beatAt } from '../engine/transport';
@@ -96,6 +97,7 @@ export function Toolbar() {
         <button className="play" title="Play / pause (Space)" onClick={() => transport.toggle()}>
           {playing ? '⏸' : '▶'}
         </button>
+        {mode === 'create' && <KeyframeButtons />}
         <span className="clock">{formatTime(t)}</span>
         <span className="clock beat" title="bar.beat">
           {bar}.{beatInBar}

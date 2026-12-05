@@ -4,9 +4,10 @@
 // param is animated). Nothing here is part of the exported player.
 import * as THREE from 'three';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { isSurfaceMesh } from '../../engine/render/outline';
 import type { GraphNode, ParamValues, Project } from '../../engine/project';
 import { keyTimeNow } from '../keyTime';
-import { canvas, engine } from '../runtime';
+import { canvas, engine, transport } from '../runtime';
 import { beginGesture, endGesture, useEditor } from '../store/store';
 
 export type Tool = 'translate' | 'rotate' | 'scale';
@@ -19,6 +20,7 @@ export interface ViewUi {
   status: string;
   /** the frame has a 3D render (navigation and gizmos apply) */
   has3D: boolean;
+  hasCamera: boolean;
 }
 
 const DEG = Math.PI / 180;
@@ -54,7 +56,7 @@ const isTextEntry = (el: Element | null) =>
   !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'button', 'color'].includes((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable || !!el.closest('.cm-editor'));
 
 export class ViewController {
-  readonly ui: ViewUi = { mode: 'camera', tool: 'translate', space: 'world', grid: true, status: '', has3D: false };
+  readonly ui: ViewUi = { mode: 'camera', tool: 'translate', space: 'world', grid: true, status: '', has3D: false, hasCamera: false };
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
   /** Shift+A menu requests (the React side shows the menu) */
   onAddMenu: ((x: number, y: number) => void) | null = null;
@@ -163,7 +165,10 @@ export class ViewController {
   // ---------- public actions (toolbar) ----------
 
   setMode(mode: 'camera' | 'free'): void {
-    if (mode === 'free' && this.ui.mode === 'camera') this.fromSceneCamera();
+    if (mode === 'free' && this.ui.mode === 'camera') {
+      this.syncEditingFrame();
+      this.fromSceneCamera();
+    }
     this.emit({ mode });
     engine.editorView = mode === 'free' ? { camera: this.camera, underlay: this.ui.grid ? this.underlay : undefined } : null;
   }
@@ -208,7 +213,9 @@ export class ViewController {
 
   /** Ctrl+Alt+Numpad 0 — move the scene's camera node to the current view. */
   cameraToView(): void {
-    const camId = [...engine.frameCameras.keys()][0];
+    if (this.ui.mode !== 'free') return;
+    this.syncEditingFrame();
+    const camId = this.sceneCameraId();
     if (!camId) return;
     const st = useEditor.getState();
     const f = findNode(st.project, camId);
@@ -221,9 +228,9 @@ export class ViewController {
 
   /** Called after engine.renderAt: syncs helpers and draws the overlay on top of the frame. */
   frame(): void {
-    const has3D = !!engine.lastCamera;
-    if (has3D !== this.ui.has3D) this.emit({ has3D });
     const cam = engine.lastCamera;
+    const camId = this.sceneCameraId();
+    this.emit({ has3D: !!cam, hasCamera: !!camId });
     const st = useEditor.getState();
     const sel = st.selectedNodeId;
     const f = sel ? findNode(st.project, sel) : null;
@@ -280,6 +287,21 @@ export class ViewController {
         if (!fp) continue;
         const shape = Math.round(fp.shape?.[0] ?? 0);
         if (shape === 5) continue; // everywhere
+        if (shape === 6) {
+          // object: the wired object's meshes, where the field carries them
+          const fs = engine.frameFieldShapes.get(id);
+          if (!fs) continue;
+          const rootInv = fs.root.matrixWorld.clone().invert();
+          fs.root.traverse((o) => {
+            const src = o as THREE.Mesh;
+            if (!isSurfaceMesh(src) || (src as THREE.InstancedMesh).isInstancedMesh) return;
+            const m = new THREE.Mesh(src.geometry, id === sel ? FIELD_MAT_SEL : FIELD_MAT);
+            m.matrixAutoUpdate = false;
+            m.matrix.copy(fs.world).multiply(rootInv).multiply(src.matrixWorld);
+            this.lightMarkers.add(m);
+          });
+          continue;
+        }
         const m = new THREE.Mesh(shape === 0 || shape === 4 ? FIELD_SPHERE : FIELD_BOX, id === sel ? FIELD_MAT_SEL : FIELD_MAT);
         const r = fp.rotation ?? [0, 0, 0];
         const sc = fp.scale ?? [1.5, 1.5, 1.5];
@@ -290,7 +312,7 @@ export class ViewController {
         this.lightMarkers.add(m);
       }
     }
-    const sceneCam = engine.lastSceneCamera;
+    const sceneCam = (camId ? engine.frameCameras.get(camId) : undefined) ?? engine.lastSceneCamera;
     if (this.ui.mode === 'free' && sceneCam) {
       sceneCam.updateMatrixWorld();
       this.camHelperCam.position.copy(sceneCam.position);
@@ -316,6 +338,31 @@ export class ViewController {
 
   // ---------- camera ----------
 
+  /** When starting an edit, sample the covered scene before using the previous frame's camera. */
+  private syncEditingFrame() {
+    const { selectedSceneId } = useEditor.getState();
+    if (selectedSceneId && selectedSceneId !== engine.lastFrame.sceneId) engine.renderAt(transport.time(), selectedSceneId);
+  }
+
+  private sceneCameraId(): string | undefined {
+    const { project, selectedNodeId } = useEditor.getState();
+    const scene = project.scenes.find((s) => s.id === engine.lastFrame.sceneId);
+    const cameras = scene?.graph.nodes.filter((node) => engine.frameCameras.has(node.id));
+    return cameras?.find((node) => node.id === selectedNodeId)?.id
+      ?? cameras?.find((node) => engine.frameCameras.get(node.id) === engine.lastSceneCamera)?.id
+      ?? cameras?.[0]?.id;
+  }
+
+  private canNavigate(): boolean {
+    if (engine.lastCamera) return true;
+    if (this.ui.mode === 'free') return false;
+    const { project, selectedSceneId } = useEditor.getState();
+    const scene = project.scenes.find((s) => s.id === selectedSceneId);
+    const t = transport.time();
+    return !!scene?.graph.nodes.some((node) => node.type === 'render3d')
+      && project.timeline.clips.some((clip) => clip.sceneId === selectedSceneId && t >= clip.start && t < clip.start + clip.duration);
+  }
+
   private updateCamera() {
     const cp = Math.cos(this.pitch);
     const dir = new THREE.Vector3(cp * Math.sin(this.yaw), Math.sin(this.pitch), cp * Math.cos(this.yaw));
@@ -330,9 +377,9 @@ export class ViewController {
 
   /** Start the free view where the scene camera is (Blender: leaving camera view keeps the framing). */
   private fromSceneCamera() {
-    const sc = engine.lastSceneCamera;
+    const camId = this.sceneCameraId();
+    const sc = (camId ? engine.frameCameras.get(camId) : undefined) ?? engine.lastSceneCamera;
     if (!sc) return this.updateCamera();
-    const camId = [...engine.frameCameras.keys()][0];
     const tgt = camId ? engine.frameParams.get(camId)?.target : undefined;
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(sc.quaternion);
     this.dist = tgt ? Math.max(0.5, sc.position.distanceTo(new THREE.Vector3().fromArray(tgt))) : 5;
@@ -367,16 +414,16 @@ export class ViewController {
       else this.cancelModal();
       return;
     }
-    if (!engine.lastCamera) return;
     const navBtn = e.button === 1 || (e.button === 0 && e.altKey);
     if (navBtn) {
+      if (!this.canNavigate()) return;
       e.preventDefault();
       this.el.setPointerCapture(e.pointerId);
       if (this.ui.mode === 'camera') this.setMode('free');
       this.nav = { kind: e.shiftKey ? 'pan' : e.ctrlKey ? 'zoom' : 'orbit', last: this.mouse.clone() };
       return;
     }
-    if (e.button === 0 && !this.tc.dragging && this.tc.axis === null) this.click = this.mouse.clone();
+    if (engine.lastCamera && e.button === 0 && !this.tc.dragging && this.tc.axis === null) this.click = this.mouse.clone();
   }
 
   private onMove(e: PointerEvent) {
@@ -418,7 +465,7 @@ export class ViewController {
   }
 
   private onWheel(e: WheelEvent) {
-    if (!engine.lastCamera || this.modal) return;
+    if (this.modal || !this.canNavigate()) return;
     e.preventDefault();
     if (this.ui.mode === 'camera') this.setMode('free');
     this.dist = Math.max(0.05, this.dist * Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100) * 0.0015));

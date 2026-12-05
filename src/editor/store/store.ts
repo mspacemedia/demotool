@@ -3,6 +3,8 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { removeKey, setKey } from '../../engine/curves';
 import { nodeCode, outputSource, paramSpecs, syncParams } from '../../engine/graph/graph';
+import { resolveParams } from '../../engine/params';
+import type { ParamSpec } from '../../engine/paramSpec';
 import * as ops from '../../engine/graph/ops';
 import * as links from '../../engine/graph/links';
 import type { Scene } from '../../engine/project';
@@ -16,6 +18,11 @@ import { DEFAULT_HITS, type HitSettings } from '../../engine/hits';
 import { parseUniforms } from '../../engine/shaders/glsl';
 import { defaultProject, newShaderScene } from '../../engine/templates';
 
+export interface CopiedParam {
+  spec: ParamSpec;
+  value: number[];
+}
+
 export interface EditorState {
   project: Project;
   selectedSceneId: string | null;
@@ -27,6 +34,7 @@ export interface EditorState {
   compileErrors: Record<string, ShaderError[]>;
   canUndo: boolean;
   canRedo: boolean;
+  copiedParams: CopiedParam[];
 
   setProject(p: Project): void;
   undo(): void;
@@ -57,6 +65,10 @@ export interface EditorState {
   setParam(nodeId: string, name: string, value: number[], t: number): void;
   /** set several params in one undo step (auto-keys animated ones at t, like setParam) */
   setParams(nodeId: string, values: Record<string, number[]>, t: number, label?: string): void;
+  /** Capture evaluated parameter values at the source's local time. */
+  copyParams(nodeId: string, t: number, names?: readonly string[]): number;
+  /** Key compatible values at the destination's local time, in one undo step. */
+  pasteParams(nodeId: string, t: number, names?: readonly string[]): number;
   /** copy a node (params, code, automation, modulators, wiring) and select the copy; returns its id */
   duplicateNode(nodeId: string): string | null;
   /** copy nodes to the node clipboard */
@@ -68,7 +80,7 @@ export interface EditorState {
   toggleKey(sceneId: string, nodeId: string, name: string, t: number, current: number[]): void;
   /** Recording (MIDI / OSC): replace the keys of one param component between from and to with these (linear). */
   recordKeys(sceneId: string, nodeId: string, name: string, component: number, from: number, to: number, keys: [number, number][]): void;
-  setCurve(path: string, curve: Curve | null): void;
+  setCurves(curves: Record<string, Curve>): void;
   /** back to the spec default, removing keyframes and modulators (all params when names is omitted) */
   resetParams(nodeId: string, names?: string[]): void;
   /** set/clear the music/beat modulator on each component path */
@@ -174,6 +186,25 @@ function firstShader(p: Project, sceneId: string | null): string | null {
 /** Nodes copied with Ctrl+C / Copy in the graph (session only). */
 export const nodeClipboard = { current: null as links.NodeClipboard | null, listeners: new Set<() => void>() };
 
+function compatibleParam(source: ParamSpec, target: ParamSpec): boolean {
+  const options = target.options;
+  return source.type === target.type && source.size === target.size
+    && !!source.toggle === !!target.toggle && !!source.color === !!target.color && source.unit === target.unit
+    && (source.options === options || !!source.options && !!options && source.options.length === options.length
+      && source.options.every((option, i) => option === options[i]));
+}
+
+/** Match against the destination's specs so the checklist and the edit use the same rules. */
+export function matchingCopiedParams(node: GraphNode, copied: CopiedParam[]): CopiedParam[] {
+  const byName = new Map(copied.map((entry) => [entry.spec.name, entry]));
+  return paramSpecs(node).flatMap((spec) => {
+    const entry = byName.get(spec.name);
+    return entry && compatibleParam(entry.spec, spec) && entry.value.length === spec.size && entry.value.every(Number.isFinite)
+      ? [{ spec, value: entry.value }]
+      : [];
+  });
+}
+
 const initial = defaultProject();
 
 export const useEditor = create<EditorState>()(
@@ -225,6 +256,7 @@ export const useEditor = create<EditorState>()(
       compileErrors: {},
       canUndo: false,
       canRedo: false,
+      copiedParams: [],
 
       setProject: (p) => {
         clearHistory();
@@ -378,6 +410,43 @@ export const useEditor = create<EditorState>()(
             });
           }
         }),
+      copyParams: (nodeId, t, names) => {
+        const project = get().project;
+        const found = findNode(project, nodeId);
+        if (!found || !Number.isFinite(t)) return 0;
+        const { sceneId, node } = found;
+        const resolved = resolveParams(project, sceneId, node, t);
+        const copied = paramSpecs(node)
+          .filter((spec) => !names || names.includes(spec.name))
+          .map((spec) => ({
+            spec: { ...spec, default: spec.default.slice(), options: spec.options?.slice() },
+            value: (resolved[spec.name] ?? spec.default).slice(),
+          }));
+        set((s) => { s.copiedParams = copied; });
+        return copied.length;
+      },
+      pasteParams: (nodeId, t, names) => {
+        const copied = get().copiedParams;
+        if (!copied.length || !Number.isFinite(t)) return 0;
+        const picked = names && new Set(names);
+        let count = 0;
+        edit('', (p) => {
+          const found = findNode(p as Project, nodeId);
+          if (!found) return;
+          const { sceneId, node } = found;
+          for (const { spec, value } of matchingCopiedParams(node, copied)) {
+            if (picked && !picked.has(spec.name)) continue;
+            node.params[spec.name] ??= spec.default.slice();
+            const interp = spec.toggle || spec.options ? 'step' : 'smooth';
+            value.forEach((v, c) => {
+              const path = paramPath(sceneId, nodeId, spec.name, c);
+              p.automation[path] = setKey(p.automation[path], t, v, interp, 1e-3);
+            });
+            count++;
+          }
+        });
+        return count;
+      },
       duplicateNode: (nodeId) => {
         let id: string | null = null;
         edit('', (p, s) => {
@@ -490,10 +559,12 @@ export const useEditor = create<EditorState>()(
             else delete p.modulators[path];
           }
         }),
-      setCurve: (path, curve) =>
-        edit(`curve:${path}`, (p) => {
-          if (curve && curve.keys.length) p.automation[path] = curve;
-          else delete p.automation[path];
+      setCurves: (curves) =>
+        edit('', (p) => {
+          for (const [path, curve] of Object.entries(curves)) {
+            if (curve.keys.length) p.automation[path] = curve;
+            else delete p.automation[path];
+          }
         }),
 
       applyPreset: (nodeId, presetKey) =>

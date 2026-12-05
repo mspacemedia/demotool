@@ -5,6 +5,7 @@
 |---|---|
 | Space | Play / pause (not while typing in a field) |
 | Home | Go to start |
+| `[` / `]` | Previous / next keyframe on the selected node or scene. With Curves focused, jump within the displayed curves. |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z / Ctrl+Y | Redo |
 
@@ -25,6 +26,13 @@ On a Mac, use ⌘ instead of Ctrl.
 | Del / Backspace | Delete selected |
 | Right-click or double-click a wire | Disconnect it |
 
+## Inspector node parameters
+| Keys / mouse | Action |
+|---|---|
+| Ctrl+C | Copy parameter values at the playhead |
+| Ctrl+V | Choose which copied values to key at the playhead |
+| Right-click node heading or parameter label | Open copy and paste actions |
+
 ## Library window
 | Keys | Action |
 |---|---|
@@ -40,9 +48,13 @@ On a Mac, use ⌘ instead of Ctrl.
 | Shift while dragging | Don't snap to beats |
 | Ctrl+wheel | Zoom |
 | Wheel / Alt+drag | Scroll |
-| Delete | Delete the selected clip or key |
+| Delete | Delete the selected clip or keys |
 | Double-click (timeline lane) | Add a clip of the current scene |
 | Double-click (curves) | Add a key |
+| Drag empty space / Shift+drag (curves) | Box-select keys / add keys to the selection |
+| Ctrl+click (curves) | Toggle a key in the selection |
+| Ctrl+A (curves) | Select all keys on the displayed curves |
+| Esc (curves) | Clear key selection |
 | Right-click a key | Cycle interpolation |
 
 ## Viewport (3D)

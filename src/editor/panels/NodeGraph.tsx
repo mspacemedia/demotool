@@ -31,6 +31,7 @@ import { autoLayout, canConnect } from '../../engine/graph/ops';
 import type { GraphNode, Scene } from '../../engine/project';
 import { beginGesture, endGesture, nodeClipboard, useEditor } from '../store/store';
 import { PasteDialog } from './PasteDialog';
+import { GraphPreview } from './GraphPreview';
 
 /** Wire with a × button at its middle (on hover / when selected) that disconnects it. */
 function DemoEdge(props: EdgeProps) {
@@ -170,6 +171,7 @@ function GraphInner() {
   const [edges, setEdges] = useState<Edge[]>([]);
   const dragging = useRef(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
   const [hasClip, setHasClip] = useState(!!nodeClipboard.current);
   useEffect(() => {
     const fn = () => setHasClip(!!nodeClipboard.current);
@@ -185,7 +187,7 @@ function GraphInner() {
   const copy = () => scene && useEditor.getState().copyNodes(scene.id, selectedIds());
   const onGraphKey = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
-    if (el.closest('input, textarea, select, .cm-editor')) return;
+    if (el.closest('input, textarea, select, .cm-editor, .graph-preview')) return;
     // Del / Backspace: handled here, so it only acts while the Graph has focus (React Flow's own delete key
     // listens on the whole document, so Delete on a timeline clip used to remove the selected nodes too)
     if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && scene) {
@@ -361,6 +363,7 @@ function GraphInner() {
           Tidy
         </button>
         <button onClick={() => flow.fitView({ padding: 0.2, duration: 200 })}>Fit</button>
+        <button className="graph-preview-toggle" aria-expanded={showPreview} onClick={() => setShowPreview(!showPreview)}>Preview</button>
         <span className="hint" title={GRAPH_HINT}>
           {GRAPH_HINT}
         </span>
@@ -393,6 +396,7 @@ function GraphInner() {
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable nodeColor={minimapColor} maskColor="rgba(10,10,14,0.7)" style={{ background: '#121317' }} />
         </ReactFlow>
+        {showPreview && <GraphPreview sceneId={scene.id} node={scene.graph.nodes.find((node) => node.id === selectedNodeId)} />}
       </div>
     </div>
   );

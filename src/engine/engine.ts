@@ -2,16 +2,20 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AUDIO_TEX_WIDTH, fftBands, shadertoyAudio, stereoWave, type AnalysisSource } from './audio';
 import { channelBindings, type ChannelBinding } from './channels';
-import { inputEdges, nodeById, nodeCode, outputSource } from './graph/graph';
+import { inputEdges, nodeById, nodeCode, NODE_TYPES, outputSource } from './graph/graph';
 import { resolveParams } from './params';
-import { fieldForce, makeField, type Field } from './fields';
+import { FIELD_SHAPE, fieldForce, makeField, setFieldObject, type Field } from './fields';
+import { ObjectSdf, sdfKey } from './fieldShape';
+import { MirrorRenderer } from './render/mirror';
+import { isSurfaceMesh } from './render/outline';
+import { ParticleColliders } from './render/particleColliders';
 import { LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
 import { ClothRuntime, FractureRuntime, MetaballRuntime, MorphRuntime, TrailRuntime } from './render/geometry/nodes2';
 import { rangeLevelAt, SPECTRUM_RATE } from './audio';
 import type { ModContext } from './modulation';
 import { evalSignal, isSignalType, type SignalEnv } from './signals';
-import { activeClips, clipLocalTime, MASTER_SCOPE, paramPath, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
-import { createCompositeMaterial, TRANSITION_CODES } from './render/composite';
+import { activeClips, CLIP_BLEND_MODES, clipLocalTime, type Clip, MASTER_SCOPE, paramPath, referenceClip, type GraphEdge, type GraphNode, type ParamValues, type Project, type Scene } from './project';
+import { CLIP_BLEND_CODES, clipTransition, createCompositeMaterial, TRANSITION_CODES } from './render/composite';
 import { CameraRuntime, LightRuntime, MeshRuntime, ModelRuntime, TextRuntime, updateDeformUniforms, type FrameCtx, type ModelSource, type ObjectRuntime } from './render/objects';
 import { PixelSort } from './render/pixelsort';
 import { RetroMachine } from './render/retro';
@@ -28,7 +32,7 @@ import { PhysicsSim, usesPhysics, type PhysicsHost, type PhysicsObject } from '.
 import { ScrollerRuntime } from './render/scroller';
 import { Text2DRuntime } from './render/text2d';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
-import { registerFont, setFontListener } from './render/text';
+import { onFontLoaded, registerFont } from './render/text';
 import { beatAt } from './transport';
 import { animatedMouse, warpedTime } from './shaders/shadertoy';
 import { evalCurve } from './curves';
@@ -64,6 +68,8 @@ export interface FrameInfo {
   beat: number;
   fft: [number, number, number, number];
   sceneId: string | null;
+  /** The editor is showing one covered scene by itself. */
+  isolatedScene?: boolean;
   /** seconds since the last detected hit (Infinity = none) */
   hitAge: number;
   /** tracker sync at this frame (when the music includes a module) */
@@ -150,7 +156,12 @@ type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRu
  */
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
+  private readonly ownsRenderer: boolean;
+  // Separate graph runtimes give simultaneous copies of a scene independent feedback and physics.
+  private clipEngines = new Map<string, Engine>();
+  private timelineLayers: PingPong | null = null;
   private gl: WebGL2RenderingContext;
+  private readonly stopFontListener: () => void;
   private project: Project | null = null;
   private audio: AnalysisSource | null = null;
   private images = new Map<string, THREE.Texture>();
@@ -161,6 +172,8 @@ export class Engine {
   private cameraRuntimes = new Map<string, CameraRuntime>();
   private defaultCamera = new CameraRuntime();
   private pass = new FullscreenPass();
+  private mirrors = new MirrorRenderer();
+  private particleColliders = new Map<string, ParticleColliders>();
   private composite = createCompositeMaterial();
   private black: THREE.DataTexture;
   private audioData = new Uint8Array(AUDIO_TEX_WIDTH * 2);
@@ -223,12 +236,15 @@ export class Engine {
   readonly frameCameras = new Map<string, THREE.PerspectiveCamera>();
   /** Field nodes used in the last frame (the viewport draws and moves them). */
   readonly frameFields = new Set<string>();
+  /** Object-shaped fields drawn this frame: the object and where the field puts it (for the Viewport wireframe) */
+  readonly frameFieldShapes = new Map<string, { root: THREE.Object3D; world: THREE.Matrix4 }>();
   /** The camera the last 3D render actually used, and the scene camera it would have used. */
   lastCamera: THREE.PerspectiveCamera | null = null;
   lastSceneCamera: THREE.PerspectiveCamera | null = null;
 
-  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, opts: { preserveDrawingBuffer?: boolean } = {}) {
-    this.renderer = new THREE.WebGLRenderer({
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas | THREE.WebGLRenderer, opts: { preserveDrawingBuffer?: boolean } = {}) {
+    this.ownsRenderer = !(canvas instanceof THREE.WebGLRenderer);
+    this.renderer = canvas instanceof THREE.WebGLRenderer ? canvas : new THREE.WebGLRenderer({
       canvas: canvas as HTMLCanvasElement,
       antialias: false,
       alpha: false,
@@ -245,7 +261,7 @@ export class Engine {
     this.stereoTex = new THREE.DataTexture(this.stereoData, AUDIO_TEX_WIDTH, 2, THREE.RedFormat, THREE.UnsignedByteType);
     this.stereoTex.minFilter = this.stereoTex.magFilter = THREE.LinearFilter;
     this.stereoTex.needsUpdate = true;
-    setFontListener(() => {
+    this.stopFontListener = onFontLoaded(() => {
       for (const rt of this.objectRuntimes.values()) if (rt instanceof TextRuntime) rt.invalidate();
       for (const rt of this.imageRuntimes.values()) {
         if (rt.kind === 'scroller') rt.scroller.invalidate();
@@ -256,13 +272,14 @@ export class Engine {
 
   // ---------- inputs ----------
 
-  setProject(project: Project): void {
+  setProject(project: Project, compile = true): void {
     this.project = project;
     // compile changed GLSL eagerly so errors surface immediately; drop runtimes of removed nodes
     const alive = new Set<string>();
     for (const scene of project.scenes) {
       for (const node of scene.graph.nodes) {
         alive.add(node.id);
+        if (!compile) continue;
         const code = nodeCode(node);
         if (!code) continue;
         if (code.field === 'code') this.compileShader(node);
@@ -272,6 +289,28 @@ export class Engine {
     for (const [id, rt] of this.imageRuntimes) if (!alive.has(id)) (this.disposeImageRuntime(rt), this.imageRuntimes.delete(id));
     for (const [id, rt] of this.objectRuntimes) if (!alive.has(id)) (rt.dispose(), this.objectRuntimes.delete(id));
     for (const id of this.cameraRuntimes.keys()) if (!alive.has(id)) this.cameraRuntimes.delete(id);
+  }
+
+  /** Bring a separate graph preview up to date without sharing its render targets or playback state. */
+  syncPreviewInputs(source: Engine): void {
+    if (source.project && source.project !== this.project) this.setProject(source.project, false);
+    if (this.audio !== source.audio) this.setAudio(source.audio);
+    if (this.stems !== source.stems) this.setStems(source.stems);
+    this.setHits(source.hits);
+    this.setTracker(source.tracker);
+    this.liveSignal = source.liveSignal;
+
+    const scaleX = this.width / source.width;
+    const scaleY = this.height / source.height;
+    const [x, y, clickX, clickY] = source.mouse;
+    this.setMouse([x * scaleX, y * scaleY, clickX * scaleX, clickY * scaleY]);
+    this.paramOverrides.clear();
+    for (const [id, values] of source.paramOverrides) this.paramOverrides.set(id, values);
+    for (const [id, texture] of source.images) {
+      if (this.images.get(id)?.source !== texture.source) this.setImage(id, texture.clone());
+    }
+    for (const id of this.images.keys()) if (!source.images.has(id)) this.setImage(id, null);
+    this.models = source.models;
   }
 
   /** Analysis-only stems by timeline track (see renderStems). */
@@ -323,17 +362,25 @@ export class Engine {
   setSize(width: number, height: number, pixelRatio = 1): void {
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height, false);
-    const w = Math.max(1, Math.floor(width * pixelRatio));
-    const h = Math.max(1, Math.floor(height * pixelRatio));
+    this.resizeTargets(Math.max(1, Math.floor(width * pixelRatio)), Math.max(1, Math.floor(height * pixelRatio)));
+  }
+
+  private resizeTargets(w: number, h: number): void {
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
+    this.timelineLayers?.setSize(w, h);
     for (const rt of this.imageRuntimes.values()) {
       rt.pp.setSize(w, h);
       if (rt.kind === 'render3d') (rt.msaa.setSize(w, h), rt.passes?.setSize(w, h));
       if (rt.kind === 'bloom') rt.bloom.setSize(w, h);
       if (rt.kind === 'scroller') rt.scroller.setSize(w, h);
     }
+  }
+
+  get usesFreeView(): boolean {
+    const camera = this.editorView?.camera;
+    return !!camera && (this.lastCamera === camera || [...this.clipEngines.values()].some((clip) => clip.lastCamera === camera));
   }
 
   get size(): [number, number] {
@@ -546,12 +593,12 @@ export class Engine {
     return this.evalImage(scene, src, ctx, edge?.from === src.id ? edge.fromPort : 'image');
   }
 
-  private evalImage(scene: Scene, node: GraphNode, ctx: FrameCtx, port = 'image'): THREE.Texture | null {
+  private evalImage(scene: Scene, node: GraphNode, ctx: FrameCtx, port = 'image', needsDepth = false): THREE.Texture | null {
     // a Render 3D's extra outputs: after its main render, from the same frame
     if (node.type === 'render3d' && (AUX_PORTS as string[]).includes(port)) {
       const key = `${node.id}:${port}`;
       if (this.memo.has(key)) return this.memo.get(key)!;
-      this.evalImage(scene, node, ctx, 'image');
+      this.evalImage(scene, node, ctx, 'image', port === 'depth' || port === 'normal');
       const tex = this.render3DPass(node, port as AuxPort, ctx);
       this.memo.set(key, tex);
       return tex;
@@ -562,7 +609,7 @@ export class Engine {
     let tex: THREE.Texture | null = null;
     try {
       if (node.type === 'shader') tex = this.renderShader(scene, node, ctx);
-      else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx);
+      else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx, needsDepth);
       else if (node.type === 'bloom') tex = this.renderBloom(scene, node, ctx);
       else if (node.type === 'pixelsort') tex = this.renderPixelSort(scene, node, ctx);
       else if (node.type === 'retro') tex = this.renderRetro(scene, node, ctx);
@@ -699,6 +746,7 @@ export class Engine {
       this.frameObjects.clear();
       this.frameCameras.clear();
       this.frameFields.clear();
+    this.frameFieldShapes.clear();
       this.lastCamera = this.lastSceneCamera = null;
     }
   }
@@ -893,11 +941,13 @@ export class Engine {
     const params = this.params(scene, node, ctx);
     if (rt instanceof ArrayRuntime || rt instanceof ParticleRuntime) {
       const fieldNodes = this.fieldNodes(scene, node.id);
-      rt.fields = fieldNodes.map((n) => makeField(this.params(scene, n, ctx), ctx.local));
+      rt.fields = fieldNodes.map((n) => this.shapeField(scene, n, makeField(this.params(scene, n, ctx), ctx.local), ctx));
       if (rt instanceof ParticleRuntime) {
         const flocking = (params.flock?.[0] ?? 0) >= 0.5;
         rt.fieldsAt = rt.fields.some((f) => f.forces) || flocking ? this.fieldsAtFn(scene, fieldNodes, ctx) : null;
-        if (rt.fieldsAt) rt.setFlightSignature(this.fieldSignature(scene, node, fieldNodes, ctx));
+        // stepped flight (fields, flocking, bounces, hitting objects): edits to it recompute the flights
+        const bouncing = (params.collide?.[0] ?? 0) > 0 || ((params.floor?.[0] ?? 0) >= 0.5 && (params.bounce?.[0] ?? 0) > 0);
+        if (rt.fieldsAt || bouncing) rt.setFlightSignature(this.fieldSignature(scene, node, fieldNodes, ctx));
       }
     }
     if (rt instanceof ParticleRuntime) this.emitParticles(scene, node, rt, params, ctx);
@@ -931,7 +981,7 @@ export class Engine {
     return rt.object;
   }
 
-  private render3D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+  private render3D(scene: Scene, node: GraphNode, ctx: FrameCtx, needsDepth: boolean): THREE.Texture | null {
     let rt = this.imageRuntimes.get(node.id);
     if (!rt || rt.kind !== 'render3d') {
       if (rt) this.disposeImageRuntime(rt);
@@ -945,7 +995,11 @@ export class Engine {
     // objects: keep the three.js scene's children in sync with the wired nodes
     const wanted = new Set<THREE.Object3D>();
     const physical: PhysicsObject[] = [];
-    for (const e of inputEdges(scene.graph, node.id, 'objects')) {
+    // particles go last, after physics has posed the bodies they may bounce off
+    const objectEdges = inputEdges(scene.graph, node.id, 'objects');
+    const isParticles = (id: string) => nodeById(scene.graph, id)?.type === 'particles';
+    for (const e of objectEdges) {
+      if (isParticles(e.from)) continue;
       const from = nodeById(scene.graph, e.from);
       const obj = from && this.evalObject(scene, from, ctx);
       if (!obj) continue;
@@ -953,11 +1007,38 @@ export class Engine {
       const objRt = this.objectRuntimes.get(from.id);
       if (objRt && usesPhysics(from)) physical.push({ node: from, rt: objRt, deps: upstreamObjects(scene, from) });
     }
-    for (const child of [...r3d.scene.children]) if (!wanted.has(child)) r3d.scene.remove(child);
     for (const obj of wanted) if (obj.parent !== r3d.scene) r3d.scene.add(obj);
     this.simulate(scene, node, r3d, physical, ctx);
     // physics may have moved whole objects: whole-object deforms follow them
     for (const o of physical) o.rt.deform?.setRoot(o.rt.object);
+    for (const e of objectEdges) {
+      if (!isParticles(e.from)) continue;
+      const from = nodeById(scene.graph, e.from)!;
+      const prt = this.objectRuntime(from);
+      if (prt instanceof ParticleRuntime) {
+        // "hit objects": the other objects of this Render 3D, as posed now
+        const mode = Math.round(this.params(scene, from, ctx).collide?.[0] ?? 0);
+        let set: ParticleColliders | null = null;
+        if (mode > 0) {
+          const roots: THREE.Object3D[] = [];
+          for (const oe of objectEdges) {
+            const on = nodeById(scene.graph, oe.from);
+            const oo = this.frameObjects.get(oe.from);
+            if (!on || !oo || on.type === 'particles' || (mode === 1 && !usesPhysics(on))) continue;
+            oo.updateMatrixWorld(true);
+            roots.push(oo);
+          }
+          set = this.particleColliders.get(from.id) ?? new ParticleColliders();
+          this.particleColliders.set(from.id, set);
+          set.build(roots);
+        }
+        prt.setColliders(set, ctx.local);
+      }
+      const obj = this.evalObject(scene, from, ctx);
+      if (obj) wanted.add(obj);
+    }
+    for (const child of [...r3d.scene.children]) if (!wanted.has(child)) r3d.scene.remove(child);
+    for (const obj of wanted) if (obj.parent !== r3d.scene) r3d.scene.add(obj);
 
     const camEdge = inputEdges(scene.graph, node.id, 'camera')[0];
     const camNode = camEdge && nodeById(scene.graph, camEdge.from);
@@ -1002,7 +1083,7 @@ export class Engine {
 
     // depth / normal outputs read the render's own depth buffer
     const wired = new Set(scene.graph.edges.filter((e) => e.from === node.id).map((e) => e.fromPort));
-    if ((wired.has('depth') || wired.has('normal')) && !r3d.msaa.depthTexture) {
+    if ((needsDepth || wired.has('depth') || wired.has('normal')) && !r3d.msaa.depthTexture) {
       const old = r3d.msaa;
       r3d.msaa = makeTarget(this.width, this.height, { depth: true, samples: 4 });
       r3d.msaa.depthTexture = new THREE.DepthTexture(this.width, this.height);
@@ -1016,6 +1097,10 @@ export class Engine {
     }
 
     const r = this.renderer;
+    // planar mirrors (Material "mirror"): one mirrored render each, before the main render (not of the editor grid)
+    if (view?.underlay) view.underlay.visible = false;
+    this.mirrors.render(r, r3d.scene, camera, this.width, this.height);
+    if (view?.underlay) view.underlay.visible = true;
     r.setRenderTarget(r3d.msaa);
     r.setClearColor(0x000000, 0);
     r.clear();
@@ -1124,9 +1209,19 @@ export class Engine {
       return !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
     };
     const fieldNodes = this.fieldNodes(scene, node.id);
+    const ownFieldFns = new Map<string, ((t: number) => Field[]) | null>();
     const host: PhysicsHost = {
       paramsAt: (n, t) => resolveParams(project, scene.id, n, t, hasMods(n) ? modsAt(t) : undefined),
       fieldsAt: fieldNodes.length ? this.fieldsAtFn(scene, fieldNodes, ctx) : undefined,
+      nodeFieldsAt: (n, t) => {
+        let fn = ownFieldFns.get(n.id);
+        if (fn === undefined) {
+          const own = this.fieldNodes(scene, n.id);
+          fn = own.length ? this.fieldsAtFn(scene, own, ctx) : null;
+          ownFieldFns.set(n.id, fn);
+        }
+        return fn ? fn(t) : [];
+      },
       poseAt: (objs, t) => {
         const m = modsAt(t);
         for (const o of objs) {
@@ -1141,14 +1236,49 @@ export class Engine {
     // fields push the bodies: their edits restart the simulation
     if (fieldNodes.length) partsKey += this.fieldSignature(scene, node, fieldNodes, ctx);
     for (const o of objects) {
+      // fields wired into the object itself (an Array's "fields") push its bodies too
+      const own = this.fieldNodes(scene, o.node.id);
+      if (own.length) partsKey += this.fieldSignature(scene, o.node, own, ctx);
       const parts = o.rt.physicsParts ? o.rt.physicsParts((this.frameParams.get(o.node.id)?.perLetter?.[0] ?? 1) > 0.5) : [o.rt.object];
       let meshes = 0;
-      o.rt.object.traverse((c) => void ((c as THREE.Mesh).isMesh && meshes++));
+      o.rt.object.traverse((c) => void (isSurfaceMesh(c) && meshes++));
       partsKey += `${o.node.id}:${parts.map((x) => x.id).join(',')}:${meshes};`;
     }
     const rebuilt = r3d.physics.update(project, scene, node, objects, ctx.local, host, partsKey);
     if (rebuilt) for (const o of objects) o.rt.update(this.frameParams.get(o.node.id) ?? {}, ctx, o.node.data); // back to this frame's pose
     r3d.physics.apply();
+  }
+
+  private fieldSdfs = new Map<string, { key: string; sdf: ObjectSdf | null }>();
+  /** Field shape "Object": shape the field like the object wired into it, as it is posed in this frame. */
+  private shapeField(scene: Scene, node: GraphNode, f: Field, ctx: FrameCtx): Field {
+    if (f.shape !== FIELD_SHAPE.object) return f;
+    const sh = this.fieldObject(scene, node, ctx);
+    if (!sh) {
+      f.sdf = null;
+      this.frameFieldShapes.delete(node.id);
+      return f;
+    }
+    const world = setFieldObject(f, sh.sdf, sh.world);
+    this.frameFieldShapes.set(node.id, { root: sh.root, world });
+    return f;
+  }
+
+  /** The object wired into an Object-shaped field: its baked distances (cached) and its pose in this frame. */
+  private fieldObject(scene: Scene, node: GraphNode, ctx: FrameCtx): { sdf: ObjectSdf | null; world: THREE.Matrix4; root: THREE.Object3D } | null {
+    const e = inputEdges(scene.graph, node.id, 'object')[0];
+    // already drawn this frame (physics may have moved it): use that, else evaluate it
+    const obj = e ? (this.frameObjects.get(e.from) ?? this.objectInput(scene, node.id, 'object', ctx)) : null;
+    if (!obj) return null;
+    obj.updateWorldMatrix(true, true);
+    const key = sdfKey(obj);
+    let c = this.fieldSdfs.get(node.id);
+    if (!c || c.key !== key) {
+      const sdf = new ObjectSdf();
+      c = { key, sdf: sdf.build(obj) ? sdf : null };
+      this.fieldSdfs.set(node.id, c);
+    }
+    return { sdf: c.sdf, world: obj.matrixWorld.clone(), root: obj };
   }
 
   /** The object wired into a node's input (evaluated for this frame, not drawn by itself), or null. */
@@ -1254,9 +1384,21 @@ export class Engine {
       const prefix = `${scene.id}/${n.id}/`;
       return !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(prefix));
     });
+    // Object-shaped fields: the object's pose of this frame, carried by the field as it is at time t
+    const shapes = new Map<string, { sdf: ObjectSdf | null; world: THREE.Matrix4 } | null>();
     return (t) => {
       const mods = modded.some(Boolean) ? this.modsAt(scene, t + songOffset, t) : undefined;
-      return nodes.map((n, i) => makeField(resolveParams(project, scene.id, n, t, modded[i] ? mods : undefined), t));
+      return nodes.map((n, i) => {
+        const f = makeField(resolveParams(project, scene.id, n, t, modded[i] ? mods : undefined), t);
+        if (f.shape !== FIELD_SHAPE.object) return f;
+        let sh = shapes.get(n.id);
+        if (sh === undefined) {
+          sh = this.fieldObject(scene, n, ctx);
+          shapes.set(n.id, sh);
+        }
+        if (sh) setFieldObject(f, sh.sdf, sh.world);
+        return f;
+      });
     };
   }
 
@@ -1418,7 +1560,7 @@ export class Engine {
 
   // ---------- frame ----------
 
-  renderAt(t: number): FrameInfo {
+  private beginTimelineFrame(t: number): FrameInfo {
     const project = this.project;
     const fft = fftBands(this.audio, t);
     const beat = project ? beatAt(t, project.bpm, project.beatOffset) : 0;
@@ -1430,13 +1572,144 @@ export class Engine {
     this.frameObjects.clear();
     this.frameCameras.clear();
     this.frameFields.clear();
+    this.frameFieldShapes.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.evaluating.clear();
+    this.live = false;
+    this.renderer.setClearColor(0x000000, 1);
+    return info;
+  }
+
+  /** Render one image port in the graph preview, with its inputs and without downstream nodes. */
+  renderNodeAt(t: number, sceneId: string, nodeId: string, port: string, clipId?: string | null): boolean {
+    const project = this.project;
+    const scene = project?.scenes.find((item) => item.id === sceneId);
+    const node = scene && nodeById(scene.graph, nodeId);
+    const info = this.beginTimelineFrame(t);
+    if (!project || !scene || !node || NODE_TYPES[node.type]?.outputs[port] !== 'image') {
+      this.renderer.setRenderTarget(null);
+      this.renderer.clear();
+      return false;
+    }
+    const clip = referenceClip(project, sceneId, t, clipId);
+    const local = clip ? clipLocalTime(clip, Math.max(clip.start, Math.min(t, clip.start + clip.duration))) : 0;
+    const ctx: FrameCtx = { t, local, beat: info.beat, fft: info.fft, hitAge: info.hitAge, trackerAge: info.trackerAge };
+    info.sceneId = scene.id;
+    this.prefillHistories(scene, ctx);
+    const texture = this.evalImage(scene, node, ctx, port);
+    this.presentPreview(texture);
+    return !!texture;
+  }
+
+  private presentPreview(texture: THREE.Texture | null): void {
+    const u = this.composite.uniforms;
+    u.uA.value = this.black;
+    u.uB.value = texture ?? this.black;
+    u.uMix.value = 1;
+    u.uType.value = 0;
+    u.uFade.value = 0;
+    (u.uFadeColor.value as THREE.Vector3).set(0, 0, 0);
+    (u.uResolution.value as THREE.Vector2).set(this.width, this.height);
+    this.pass.render(this.renderer, this.composite, null);
+  }
+
+  private releaseClipEngines(active: readonly Clip[] = []): void {
+    const ids = new Set(active.map((clip) => clip.id));
+    for (const [id, evaluator] of this.clipEngines) {
+      if (ids.has(id)) continue;
+      evaluator.dispose();
+      this.clipEngines.delete(id);
+    }
+    if (!ids.size && this.timelineLayers) {
+      this.timelineLayers.dispose();
+      this.timelineLayers = null;
+    }
+  }
+
+  private layeredOutput(clips: Clip[], info: FrameInfo): THREE.Texture {
+    const { t, beat, fft, hitAge, trackerAge } = info;
+    const project = this.project!;
+    let below: THREE.Texture = this.black;
+    let hasBelow = false;
+    this.releaseClipEngines(clips);
+    for (let i = clips.length - 1; i >= 0; i--) {
+      const clip = clips[i];
+      const scene = project.scenes.find((s) => s.id === clip.sceneId);
+      if (!scene) continue;
+      let evaluator = this.clipEngines.get(clip.id);
+      if (!evaluator) {
+        evaluator = new Engine(this.renderer);
+        this.clipEngines.set(clip.id, evaluator);
+      }
+      evaluator.resizeTargets(this.width, this.height);
+      evaluator.syncPreviewInputs(this);
+      evaluator.editorView = this.editorView;
+      evaluator.beginTimelineFrame(t);
+      const ctx: FrameCtx = { t, local: clipLocalTime(clip, t), beat, fft, hitAge, trackerAge };
+      evaluator.prefillHistories(scene, ctx);
+      const texture = evaluator.evalSceneOutput(scene.id, ctx);
+
+      // Viewport tools operate on the top clip's render, even if its graph also appears below.
+      if (i === 0) {
+        this.lastCamera = evaluator.lastCamera;
+        this.lastSceneCamera = evaluator.lastSceneCamera;
+        for (const [id, p] of evaluator.frameParams) this.frameParams.set(id, p);
+        for (const [id, object] of evaluator.frameObjects) this.frameObjects.set(id, object);
+        for (const [id, camera] of evaluator.frameCameras) this.frameCameras.set(id, camera);
+        for (const id of evaluator.frameFields) this.frameFields.add(id);
+        for (const [id, shape] of evaluator.frameFieldShapes) this.frameFieldShapes.set(id, shape);
+      }
+
+      const mode = clip.blendMode ?? 'normal';
+      if (!texture && mode !== 'normal') continue;
+      const blend = hasBelow || mode === 'alpha' ? CLIP_BLEND_CODES[mode] ?? 0 : 0;
+      const { type, mix } = clipTransition(clip, t);
+      if (blend === 0 && type === 'cut') {
+        below = texture ?? this.black;
+      } else {
+        const layers = (this.timelineLayers ??= new PingPong(this.width, this.height));
+        const u = this.composite.uniforms;
+        u.uA.value = type === 'fadeblack' ? this.black : below;
+        u.uB.value = texture ?? this.black;
+        u.uBelow.value = below;
+        u.uBlend.value = blend;
+        u.uMix.value = mix;
+        u.uType.value = TRANSITION_CODES[type];
+        u.uFade.value = 0;
+        (u.uResolution.value as THREE.Vector2).set(this.width, this.height);
+        this.pass.render(this.renderer, this.composite, layers.write);
+        layers.swap();
+        below = layers.read.texture;
+      }
+      hasBelow = true;
+    }
+    this.composite.uniforms.uBlend.value = 0;
+    this.composite.uniforms.uBelow.value = this.black;
+    return below;
+  }
+
+  /** Render the timeline, or isolate an active scene covered by another clip for editing. */
+  renderAt(t: number, editSceneId?: string | null): FrameInfo {
+    const project = this.project;
+    const info = this.beginTimelineFrame(t);
+    const { beat, fft, hitAge, trackerAge } = info;
     const r = this.renderer;
-    r.setClearColor(0x000000, 1);
     const clips = project ? activeClips(project, t) : [];
+    const layered = project?.timeline.clips.some((clip) => clip.blendMode && CLIP_BLEND_MODES.indexOf(clip.blendMode) > 0);
+    if (!layered || !clips.length) this.releaseClipEngines();
     const top = clips[0];
+    const editClip = editSceneId && top?.sceneId !== editSceneId ? clips.find((clip) => clip.sceneId === editSceneId) : undefined;
+    const editScene = editClip && project?.scenes.find((scene) => scene.id === editClip.sceneId);
+    if (editClip && editScene) {
+      if (layered) this.releaseClipEngines(clips);
+      info.sceneId = editScene.id;
+      info.isolatedScene = true;
+      const ctx: FrameCtx = { t, local: clipLocalTime(editClip, t), beat, fft, hitAge, trackerAge };
+      this.prefillHistories(editScene, ctx);
+      this.presentPreview(this.evalSceneOutput(editScene.id, ctx));
+      return info;
+    }
     const topScene = top && project!.scenes.find((s) => s.id === top.sceneId);
     if (!project || !top || !topScene) {
       r.setRenderTarget(null);
@@ -1444,33 +1717,28 @@ export class Engine {
       return info;
     }
     info.sceneId = topScene.id;
-    this.live = false;
-    const topCtx: FrameCtx = { t, local: clipLocalTime(top, t), beat, fft, hitAge, trackerAge };
-    this.prefillHistories(topScene, topCtx);
-    const below0 = clips[1];
-    const belowScene = below0 && below0.sceneId !== topScene.id ? project!.scenes.find((s) => s.id === below0.sceneId) : undefined;
-    if (belowScene) this.prefillHistories(belowScene, { t, local: clipLocalTime(below0, t), beat, fft, hitAge, trackerAge });
-    const topTex = this.evalSceneOutput(topScene.id, topCtx);
-
-    // transitions: blend the top clip in at its start / out at its end, against the clip below (or black)
-    const end = top.start + top.duration;
-    const tin = top.transition;
-    const tout = top.transitionOut;
-    const mIn = tin && tin.type !== 'cut' && tin.duration > 0 && t < top.start + tin.duration ? (t - top.start) / tin.duration : 1;
-    const mOut = tout && tout.type !== 'cut' && tout.duration > 0 && t > end - tout.duration ? (end - t) / tout.duration : 1;
-    const mix = Math.max(0, Math.min(mIn, mOut));
-    const tr = mIn <= mOut ? tin : tout;
-    let under: THREE.Texture | null = null;
-    if (mix < 1 && tr && tr.type !== 'fadeblack') {
-      const below = clips[1];
-      if (below && below.sceneId !== topScene.id) under = this.evalSceneOutput(below.sceneId, { t, local: clipLocalTime(below, t), beat, fft, hitAge, trackerAge });
-    }
-
     const cu = this.composite.uniforms;
-    cu.uA.value = under ?? this.black;
-    cu.uB.value = topTex ?? this.black;
-    cu.uMix.value = mix;
-    cu.uType.value = mix >= 1 || !tr ? 0 : TRANSITION_CODES[tr.type];
+    if (layered) {
+      cu.uB.value = this.layeredOutput(clips, info);
+      cu.uA.value = this.black;
+      cu.uMix.value = 1;
+      cu.uType.value = 0;
+    } else {
+      const topCtx: FrameCtx = { t, local: clipLocalTime(top, t), beat, fft, hitAge, trackerAge };
+      this.prefillHistories(topScene, topCtx);
+      const below = clips[1];
+      const belowScene = below && below.sceneId !== topScene.id ? project.scenes.find((s) => s.id === below.sceneId) : undefined;
+      const belowCtx = below && { ...topCtx, local: clipLocalTime(below, t) };
+      if (belowScene && belowCtx) this.prefillHistories(belowScene, belowCtx);
+      const topTex = this.evalSceneOutput(topScene.id, topCtx);
+      const { type, mix } = clipTransition(top, t);
+      const under = type !== 'cut' && type !== 'fadeblack' && belowScene && belowCtx
+        ? this.evalSceneOutput(belowScene.id, belowCtx) : null;
+      cu.uA.value = under ?? this.black;
+      cu.uB.value = topTex ?? this.black;
+      cu.uMix.value = mix;
+      cu.uType.value = TRANSITION_CODES[type];
+    }
     // master fade (global, song time)
     const video = project.master.find((n) => n.type === 'video');
     const vp = video ? resolveParams(project, MASTER_SCOPE, video, t, { fft, beat, beatsPerBar: project.beatsPerBar, hitAge, trackerAge }) : {};
@@ -1486,6 +1754,7 @@ export class Engine {
    * Composes b over a exactly like timeline transitions do.
    */
   renderLive(f: LiveFrame): FrameInfo {
+    this.releaseClipEngines();
     this.live = true;
     const info: FrameInfo = { t: f.t, beat: f.beat, fft: f.fft, sceneId: f.b?.sceneId ?? f.a?.sceneId ?? null, hitAge: f.hitAge };
     this.lastFrame = info;
@@ -1493,6 +1762,7 @@ export class Engine {
     this.frameObjects.clear();
     this.frameCameras.clear();
     this.frameFields.clear();
+    this.frameFieldShapes.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.evaluating.clear();
@@ -1537,6 +1807,7 @@ export class Engine {
   }
 
   dispose(): void {
+    this.releaseClipEngines();
     for (const rt of this.imageRuntimes.values()) this.disposeImageRuntime(rt);
     for (const rt of this.objectRuntimes.values()) rt.dispose();
     for (const t of [...this.images.values(), ...this.imageVariants.values()]) t.dispose();
@@ -1544,9 +1815,12 @@ export class Engine {
     this.composite.dispose();
     this.black.dispose();
     this.audioTex.dispose();
+    this.stereoTex.dispose();
+    for (const { env, sky } of this.assetEnvs.values()) { env.dispose(); sky.dispose(); }
     this.pass.dispose();
-    this.renderer.dispose();
-    setFontListener(null);
+    this.heightTarget?.dispose();
+    if (this.ownsRenderer) this.renderer.dispose();
+    this.stopFontListener();
   }
 }
 

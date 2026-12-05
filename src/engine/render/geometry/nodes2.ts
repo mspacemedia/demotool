@@ -5,7 +5,8 @@ import type { ParamValues } from '../../project';
 import { hash01 } from '../array';
 import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
-import { hullFaces, pieceGeometry, voronoiPieces } from './fracture';
+import { isSurfaceMesh } from '../outline';
+import { fracturePieces, fractureSurface, voronoiCells } from './fracture';
 import { makeCurve, profileShape, ringLines, sweepGeometry } from './spline';
 import { CLOTH_HZ, ClothSim, type ClothSettings } from '../../physics/cloth';
 
@@ -89,7 +90,7 @@ function bakedVertices(root: THREE.Object3D): { pos: Float32Array; nor: Float32A
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   let mesh: THREE.Mesh | null = null;
   root.traverse((o) => {
-    if (!mesh && (o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry.getAttribute('position')) mesh = o as THREE.Mesh;
+    if (!mesh && isSurfaceMesh(o) && o.geometry.getAttribute('position')) mesh = o;
   });
   if (!mesh) return null;
   const m = mesh as THREE.Mesh;
@@ -282,8 +283,7 @@ export class FractureRuntime implements ObjectRuntime {
       // in the source object's own space: the fracture node's transform places the pieces
       const inv = new THREE.Matrix4().copy(src.matrixWorld).invert();
       src.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && m.geometry.getAttribute('position')) leaves.push({ g: m.geometry, m: new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld) });
+        if (isSurfaceMesh(o) && o.geometry.getAttribute('position')) leaves.push({ g: o.geometry, m: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
       });
     }
     const key = JSON.stringify([count, seed, leaves.map((l) => [l.g.uuid, l.m.elements.map((x) => +x.toFixed(4))])]);
@@ -316,22 +316,16 @@ export class FractureRuntime implements ObjectRuntime {
     if (!leaves.length) return;
     // seeds spread through the whole source's bounds; each mesh is cut by all of them
     const box = new THREE.Box3();
-    const v = new THREE.Vector3();
-    const pts: THREE.Vector3[][] = leaves.map(({ g, m }) => {
-      const P = g.getAttribute('position');
-      const out: THREE.Vector3[] = [];
-      for (let i = 0; i < P.count; i++) out.push(v.fromBufferAttribute(P, i).applyMatrix4(m).clone());
-      for (const q of out) box.expandByPoint(q);
-      return out;
-    });
+    const surfaces = leaves.map(({ g, m }) => fractureSurface(g, m));
+    for (const surface of surfaces) box.union(surface.bounds);
+    if (box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
     const seeds: THREE.Vector3[] = [];
     for (let i = 0; i < count; i++) seeds.push(new THREE.Vector3(box.min.x + hash01(i, 1, seed) * size.x, box.min.y + hash01(i, 2, seed) * size.y, box.min.z + hash01(i, 3, seed) * size.z));
+    const cells = voronoiCells(box, seeds);
     let k = 0;
-    for (const leafPts of pts) {
-      if (leafPts.length < 4) continue;
-      for (const faces of voronoiPieces(hullFaces(leafPts), seeds)) {
-        const { geometry, centre: c } = pieceGeometry(faces);
+    for (const surface of surfaces) {
+      for (const { geometry, centre: c } of fracturePieces(surface, cells)) {
         const mesh = new THREE.Mesh(geometry, [this.outer, this.inner]);
         this.object.add(mesh);
         const dir = c.clone().sub(centre);

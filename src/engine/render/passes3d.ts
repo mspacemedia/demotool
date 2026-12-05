@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fullscreenMaterial, type FullscreenPass } from './passes';
 import type { DeformProgram } from './shaderProgram';
+import { isSurfaceMesh, OutlineSegments } from './outline';
 
 /*
  * Extra outputs of a Render 3D, each drawn only when something is wired to it:
@@ -226,14 +227,20 @@ export class Render3DPasses {
     const ref = (m: { prev: THREE.Matrix4; before: THREE.Matrix4 }) => (redraw ? m.before : m.prev);
     scene.traverse((o) => {
       if (!o.visible) return;
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) {
-        if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) if (kind !== 'emission') (hidden.push(o), (o.visible = false));
+      if (!isSurfaceMesh(o)) {
+        if (kind !== 'emission' && (o instanceof OutlineSegments || (o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite)) {
+          hidden.push(o);
+          o.visible = false;
+        }
         return;
       }
+      const mesh = o;
       const own = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material;
-      // helper meshes that only fill the depth buffer (see-through outline styles) stay out of the passes
-      if (!own.colorWrite) return void (hidden.push(o), (o.visible = false));
+      // Keep outline parents in the emission pass so their strokes render and hidden-line fills still occlude.
+      if (!own.colorWrite) {
+        if (kind !== 'emission') (hidden.push(o), (o.visible = false));
+        return;
+      }
       // unlit meshes (particles, hidden-line fills) glow as they are: their own material keeps instance colours
       if (kind === 'emission' && own.type === 'MeshBasicMaterial') return;
       const inf = info(o);

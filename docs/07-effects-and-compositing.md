@@ -37,7 +37,7 @@ Available effects:
 - **Edges:** neon edges, and **grow / shrink** (morphology): dilate grows bright areas, erode grows dark ones, outline keeps only the edges. *By brightness* moves whole pixels (no new colours). To remove small bright specks, chain an Erode and then a Dilate with the same radius; to fill small dark holes, the other way round.
 - **Stylise:**
   - **Painterly (Kuwahara):** flat areas turn into brush strokes while edges stay sharp. **anisotropy** stretches the strokes along edges and flowing lines; **sharpness** makes the strokes crisper.
-  - **Riso print:** the picture separated into two or three spot inks (pink, blue and yellow to start), each screened as dots or grain and slightly out of register, on textured paper. **jitter** shifts the layers every frame.
+  - **Riso print:** the picture separated into two or three spot inks (pink, blue and yellow to start), each screened as dots or grain and slightly out of register, on textured paper. Each ink has its own **angle** for the dot screen. **jitter** shifts the layers every frame.
 - **Rhythm:** beat strobe / invert.
 - **Text:** plain text and the sine scroller.
   - **Text** puts still text over the picture: titles, credits, greetings, a single word. Type it in the Inspector (Enter starts a new line) and pick a font: Orbitron, the pixel fonts **Press Start 2P** (8-bit arcade), **Silkscreen** and **Silkscreen Bold**, and **VT323** (terminal) are built in, or import your own in Assets.
@@ -161,11 +161,18 @@ Mesh, 3D Text and Model nodes have an **image** input. Wire any image into it: a
 | **UV** | The image is wrapped using the object's texture coordinates |
 | **Screen** | The object is a window into the image. Feed it the same image as the background and the letters look carved out of it. |
 | **Refract** | Glass: bends what's behind |
-| **Reflect** | Chrome / matcap look |
+| **Matcap (fake chrome)** | The *wired image* wrapped around the object like chrome. It doesn't reflect the scene: for that use **mirror** (below). |
 
-Controls: **amount**, **glow** (0 = painted on and lit, 1 = shows the image as is), **refraction**, **scale**, **offset** and **scroll**.
+Controls: **amount**, **glow** (0 = painted on and lit, 1 = shows the image as is), **bend** (how much Refract and Matcap bend the image), **scale**, **offset** and **scroll**.
 
 Wiring the Render 3D into its own object's image gives an "infinite mirror" feedback.
+
+## Mirrors
+To make a floor or a wall reflect the rest of the scene, raise **mirror** in the object's **Material** settings (Mesh, Text, Model, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Cloth). Nothing needs to be wired in. The rest of the material decides how the reflection looks:
+- **roughness** blurs it: 0 is a sharp mirror, a little gives a polished or wet floor, more gives frosted.
+- **metalness** with the **colour**: a metal tints its reflection with its colour (a gold floor reflects gold) and reflects as strongly at every angle. Other surfaces reflect more at glancing angles than straight on, so a floor looks mirror-like towards the horizon and dimmer underfoot. At mirror 1 they are a full mirror everywhere.
+
+The mirror is flat: on a Plane it is the plane itself, on other objects the flattest side of the object's box (the top of a flat box). Where it reflects only empty background, the surface keeps its own look, so a background image still shows. Each mirror costs one more render of the scene per frame, and mirrors don't show each other's reflections.
 
 ## Displace by map
 Bends iChannel0 using iChannel1 as a distortion map. For example, feed a Render 3D of letters into iChannel1 and the scene behind refracts through invisible glass letters.

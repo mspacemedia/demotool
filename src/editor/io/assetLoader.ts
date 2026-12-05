@@ -1,6 +1,7 @@
 // Decodes project assets (images, models, fonts) and hands them to the engine.
 import type { Engine } from '../../engine/engine';
 import { decodeImage, parseModel, setDracoPath } from '../../engine/loaders';
+import { modelClipNames } from '../../engine/modelMotion';
 import type { AssetRef } from '../../engine/project';
 import { getAsset } from './assets';
 
@@ -49,7 +50,7 @@ export async function loadAssetInto(engine: Engine, a: AssetRef, blob: Blob, onM
   } else if (a.kind === 'model') {
     const src = await parseModel(a.name, await blob.arrayBuffer());
     engine.setModel(a.id, src);
-    onModel?.({ clipNames: src.animations.map((c, i) => c.name || `clip ${i + 1}`) });
+    onModel?.({ clipNames: modelClipNames(src.animations) });
   } else if (a.kind === 'font') {
     engine.setFont(a.id, await blob.arrayBuffer());
   }

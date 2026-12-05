@@ -3,9 +3,10 @@
 // Everything here is a pure function of the field's params at a time, so seeking and export stay exact.
 import * as THREE from 'three';
 import type { ParamValues } from './project';
+import type { ObjectSdf } from './fieldShape';
 
-export const FIELD_SHAPES = ['Sphere', 'Box', 'Linear (ramp)', 'Noise', 'Radial wave', 'Everywhere'];
-export const FIELD_SHAPE = { sphere: 0, box: 1, linear: 2, noise: 3, wave: 4, everywhere: 5 } as const;
+export const FIELD_SHAPES = ['Sphere', 'Box', 'Linear (ramp)', 'Noise', 'Radial wave', 'Everywhere', 'Object (wired in)'];
+export const FIELD_SHAPE = { sphere: 0, box: 1, linear: 2, noise: 3, wave: 4, everywhere: 5, object: 6 } as const;
 export const FIELD_FALLOFFS = ['Smooth', 'Linear', 'Ease in', 'Ease out', 'Hard'];
 
 const DEG = Math.PI / 180;
@@ -39,6 +40,31 @@ export interface Field {
   attract: number;
   /** true when it moves things over time (push / attract): particles then simulate their flight */
   forces: boolean;
+  /** Object shape: the wired object's distance grid, world -> its space, and its scale (object units -> world) */
+  sdf?: ObjectSdf | null;
+  sdfInv?: THREE.Matrix4;
+  sdfScale?: number;
+}
+
+/** The field's size that means "the object's own size" in Object shape (the default size). */
+export const OBJECT_FIELD_SIZE = 1.5;
+const _fm = new THREE.Matrix4();
+const _sm = new THREE.Matrix4();
+
+/**
+ * Shape a field like an object: its baked distance grid and the object's world matrix. The object is carried by
+ * the field like a child: the field's position, rotation and size (1.5 = as is) move it on top of its own pose.
+ * Returns the shape's world matrix.
+ */
+export function setFieldObject(f: Field, sdf: ObjectSdf | null, objectWorld: THREE.Matrix4): THREE.Matrix4 {
+  const world = _fm.copy(f.inv).invert().multiply(_sm.makeScale(1 / OBJECT_FIELD_SIZE, 1 / OBJECT_FIELD_SIZE, 1 / OBJECT_FIELD_SIZE)).multiply(objectWorld).clone();
+  f.sdf = sdf;
+  f.sdfInv = world.clone().invert();
+  const s = new THREE.Vector3().setFromMatrixScale(world);
+  f.sdfScale = (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3;
+  // attract pulls towards the object's middle
+  if (sdf) f.center.copy(sdf.center).applyMatrix4(world);
+  return world;
 }
 
 /** Build a field from its params at scene time t. */
@@ -125,6 +151,19 @@ export function fieldWeight(f: Field, x: number, y: number, z: number): number {
     case FIELD_SHAPE.everywhere:
       w = 1;
       break;
+    case FIELD_SHAPE.object: {
+      // inside the object = 1, falling off outside over softness × the object's radius (0 = only inside)
+      const sdf = f.sdf;
+      if (!sdf) {
+        w = 0;
+        break;
+      }
+      const p = _q.set(x, y, z).applyMatrix4(f.sdfInv!);
+      const d = sdf.sample(p.x, p.y, p.z);
+      const width = f.soft * sdf.radius;
+      w = d <= 0 ? 1 : width < 1e-4 || f.falloff === 4 ? 0 : shaped(1 - d / width, f.falloff);
+      break;
+    }
     default:
       w = edge(q.length(), f.soft, f.falloff);
   }

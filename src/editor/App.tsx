@@ -11,6 +11,8 @@ import { ShaderEditor } from './panels/ShaderEditor';
 import { Timeline } from './panels/Timeline';
 import { Viewport } from './panels/Viewport';
 import { transport } from './runtime';
+import { keyframeDirection } from './keyframeNavigation';
+import { seekKeyframe } from './keyTime';
 import { useEditor } from './store/store';
 import { Toolbar } from './Toolbar';
 import { VJWorkspace } from './vj/VJWorkspace';
@@ -40,7 +42,7 @@ const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 'u
 /** Elements where keys are text entry (or have their own meaning for Space). */
 const isTextEntry = (el: HTMLElement) =>
   el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && TEXT_INPUTS.has((el as HTMLInputElement).type)) || el.isContentEditable;
-const ownsSpace = (el: HTMLElement) => isTextEntry(el) || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'checkbox');
+const ownsSpace = (el: HTMLElement) => isTextEntry(el) || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'checkbox') || !!el.closest('.graph-preview button, .graph-preview-toggle, .keyframe-buttons button, .curve-editor button, .param-transfer button, .param-context button');
 
 export function App() {
   const mode = useVJ((s) => s.mode);
@@ -59,6 +61,13 @@ export function App() {
         return;
       }
       if (el.closest('.cm-editor')) return;
+      const step = keyframeDirection(e);
+      if (step && useVJ.getState().mode === 'create' && !e.defaultPrevented
+        && !el.closest('input, textarea, select, [contenteditable], [role="dialog"]')
+        && seekKeyframe(step)) {
+        e.preventDefault();
+        return;
+      }
       if (e.code === 'Space') {
         if (ownsSpace(el)) return;
         // also stops a focused button (e.g. Play) from being "clicked" by Space as well

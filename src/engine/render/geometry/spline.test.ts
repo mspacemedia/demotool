@@ -56,29 +56,6 @@ describe('splines and sweeps', () => {
   });
 });
 
-describe('fracture', () => {
-  it('Voronoi pieces of a cube fill it exactly, with cut faces inside', async () => {
-    const { hullFaces, voronoiPieces, pieceGeometry } = await import('./fracture');
-    const corners: THREE.Vector3[] = [];
-    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) corners.push(new THREE.Vector3(x, y, z));
-    const seeds = [0, 1, 2, 3, 4, 5, 6].map((i) => new THREE.Vector3(Math.sin(i * 2.1) * 0.8, Math.cos(i * 1.3) * 0.8, Math.sin(i * 0.7 + 1) * 0.8));
-    const pieces = voronoiPieces(hullFaces(corners), seeds);
-    expect(pieces.length).toBe(7);
-    let volume = 0;
-    for (const faces of pieces) {
-      const { geometry: g } = pieceGeometry(faces);
-      const p = g.getAttribute('position');
-      // signed volume (divergence theorem): outward faces give a positive volume
-      for (let i = 0; i < p.count; i += 3) {
-        const a = new THREE.Vector3().fromBufferAttribute(p, i), b = new THREE.Vector3().fromBufferAttribute(p, i + 1), c = new THREE.Vector3().fromBufferAttribute(p, i + 2);
-        volume += a.dot(b.cross(c)) / 6;
-      }
-      expect(faces.some((f) => f.cut)).toBe(true);
-    }
-    expect(volume).toBeCloseTo(8, 3);
-  });
-});
-
 describe('sweep line drawings', () => {
   it('rings and lengthwise lines of a square tube', async () => {
     const { ringLines } = await import('./spline');

@@ -20,11 +20,12 @@ export const BUILTIN_FONTS: { key: string; label: string; url: string }[] = [
 const builtinLoads = new Map<string, Promise<void>>();
 
 const fonts = new Map<string, opentype.Font>();
-let onFontLoaded: (() => void) | null = null;
+const fontListeners = new Set<() => void>();
 
 /** Notified when a font finishes loading (text nodes rebuild). */
-export function setFontListener(fn: (() => void) | null): void {
-  onFontLoaded = fn;
+export function onFontLoaded(fn: () => void): () => void {
+  fontListeners.add(fn);
+  return () => { fontListeners.delete(fn); };
 }
 
 /** CSS font families registered with the browser (for canvas-rendered text such as the scroller). */
@@ -32,7 +33,7 @@ const cssFamilies = new Map<string, string>();
 
 export function registerFont(key: string, buffer: ArrayBuffer): void {
   fonts.set(key, opentype.parse(buffer));
-  onFontLoaded?.();
+  for (const listener of fontListeners) listener();
   if (typeof FontFace !== 'undefined' && typeof document !== 'undefined') {
     const family = `demofont-${key.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     new FontFace(family, buffer.slice(0))
@@ -40,7 +41,7 @@ export function registerFont(key: string, buffer: ArrayBuffer): void {
       .then((face) => {
         document.fonts.add(face);
         cssFamilies.set(key, family);
-        onFontLoaded?.();
+        for (const listener of fontListeners) listener();
       })
       .catch((err) => console.warn('FontFace failed', err));
   }

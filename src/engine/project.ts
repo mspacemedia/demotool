@@ -1,6 +1,7 @@
 // The project document: a single JSON-serializable tree shared by editor, player and renderer.
 import type { AudioClip } from './audioMix';
-import { upgradeFxCode, upgradePresetCode } from './fx2';
+import { RISO_SCREEN_ANGLES, RISO_SCREEN_DEFAULTS, upgradeFxCode, upgradePresetCode } from './fx2';
+import { NODE_TYPES } from './graph/graph';
 import type { HitSettings } from './hits';
 import type { Modulator } from './modulation';
 
@@ -64,12 +65,23 @@ export const TRANSITION_LABELS: Record<TransitionType, string> = {
   zoom: 'Zoom',
 };
 
+export const CLIP_BLEND_MODES = ['normal', 'alpha', 'add', 'screen', 'multiply'] as const;
+export type ClipBlendMode = (typeof CLIP_BLEND_MODES)[number];
+export const CLIP_BLEND_LABELS: Record<ClipBlendMode, string> = {
+  normal: 'Normal',
+  alpha: 'Alpha Over',
+  add: 'Add',
+  screen: 'Screen',
+  multiply: 'Multiply',
+};
+
 export interface Clip {
   id: string;
   sceneId: string;
   start: number; // seconds
   duration: number; // seconds
-  track: number; // higher track wins when clips overlap
+  track: number; // higher tracks are composited over lower tracks
+  blendMode?: ClipBlendMode;
   /** how this clip blends in over whatever is below it (or black) */
   transition?: { type: TransitionType; duration: number };
   /** how this clip blends out at its end (to the clip below, or black) */
@@ -186,8 +198,18 @@ export function migrateProject(raw: any): Project {
   if (!p.master.some((n: GraphNode) => n.type === 'video')) p.master.push(masterVideoNode());
   for (const s of p.scenes)
     for (const n of s.graph.nodes) {
+      if (n.params?.lineThickness === undefined) {
+        const thickness = NODE_TYPES[n.type]?.params.find((spec) => spec.name === 'lineThickness');
+        if (thickness) (n.params ??= {}).lineThickness = thickness.default.slice();
+      }
       if (n.type === 'shader' && typeof n.data?.code === 'string') n.data.code = upgradePresetCode(n.data.code);
-      if (typeof n.data?.fx === 'string' && typeof n.data.code === 'string') n.data.code = upgradeFxCode(n.data.fx, n.data.code);
+      if (typeof n.data?.fx === 'string' && typeof n.data.code === 'string') {
+        n.data.code = upgradeFxCode(n.data.fx, n.data.code);
+        // Persist these defaults so a migrated control can be keyframed before the first slider edit.
+        if (n.data.fx === 'riso' && n.data.code.includes(RISO_SCREEN_ANGLES)) {
+          RISO_SCREEN_DEFAULTS.forEach((angle, i) => { n.params[`screenAngle${i + 1}`] ??= [angle]; });
+        }
+      }
     }
   if (p.version > SCHEMA_VERSION) throw new Error(`Project schema v${p.version} is newer than this editor (v${SCHEMA_VERSION})`);
   return p as Project;

@@ -121,7 +121,7 @@ export function Viewport() {
       const name = (scenes.find((s) => s.id === f.sceneId)?.name ?? '—').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
       const bars = f.fft.map((v) => `<i style="height:${(v * 100).toFixed(0)}%"></i>`).join('');
       const [w, h] = engine.size;
-      hud.current.innerHTML = `<span>${stats.fps.toFixed(0)} fps · ${w}×${h} · ${name}</span><span class="fft">${bars}</span>`;
+      hud.current.innerHTML = `<span>${stats.fps.toFixed(0)} fps · ${w}×${h} · ${f.isolatedScene ? 'Editing ' : ''}${name}</span><span class="fft">${bars}</span>`;
     });
   }, [scenes]);
 
@@ -172,7 +172,7 @@ export function Viewport() {
             <button className={vu.mode === 'camera' ? 'on' : ''} title="Look through the scene camera (Numpad 0)" onClick={() => ctl.setMode('camera')}>
               Camera
             </button>
-            <button className={vu.mode === 'free' ? 'on' : ''} title="Free view: middle-drag orbit, Shift pan, wheel zoom (Numpad 0)" onClick={() => ctl.setMode('free')}>
+            <button className={vu.mode === 'free' ? 'on' : ''} title="Edit the selected scene during overlaps. Middle-drag to orbit, Shift to pan, or wheel to zoom (Numpad 0 toggles the view)." onClick={() => ctl.setMode('free')}>
               Free view
             </button>
           </div>
@@ -192,7 +192,11 @@ export function Viewport() {
           <button className={vu.grid ? 'on' : ''} title="Floor grid (free view only)" onClick={() => ctl.toggleGrid()}>
             Grid
           </button>
-          <button title="Move the scene camera to this view (Ctrl+Alt+Numpad 0)" disabled={vu.mode !== 'free'} onClick={() => ctl.cameraToView()}>
+          <button
+            title={vu.hasCamera ? 'Move the scene camera to this view (Ctrl+Alt+Numpad 0)' : 'The displayed scene needs a Camera node wired to Render 3D'}
+            disabled={vu.mode !== 'free' || !vu.hasCamera}
+            onClick={() => ctl.cameraToView()}
+          >
             Camera → view
           </button>
           <button title="Add an object (Shift+A)" onClick={(e) => {

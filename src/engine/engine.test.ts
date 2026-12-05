@@ -112,6 +112,18 @@ describe('graph', () => {
 });
 
 describe('project', () => {
+  it('seeds the outline width on older 3D nodes so their keys resolve immediately', () => {
+    const p = defaultProject();
+    const scene = p.scenes[0];
+    const node = { id: 'mesh', type: 'mesh', params: { style: [3] }, data: {} };
+    scene.graph.nodes.push(node);
+    const saved = migrateProject(p);
+    const mesh = saved.scenes[0].graph.nodes.find((n) => n.id === node.id)!;
+    expect(mesh.params.lineThickness).toEqual([1]);
+    saved.automation[paramPath(scene.id, mesh.id, 'lineThickness')] = { keys: [{ t: 0, v: 8, interp: 'linear' }] };
+    expect(resolveParams(saved, scene.id, mesh, 0).lineThickness).toEqual([8]);
+  });
+
   it('resolves automation over constants', () => {
     const p = defaultProject();
     const scene = p.scenes[0];
@@ -249,9 +261,9 @@ describe('physics signature', () => {
 });
 
 describe('effect alpha', () => {
-  it('upgrades saved Merge layers / Neon edges code to the alpha-aware versions', async () => {
+  it('upgrades saved effect code and keeps current presets unchanged', async () => {
     const { FX_PATCHES, upgradeFxCode } = await import('./fx2');
-    for (const key of ['merge', 'edges', 'blur']) {
+    for (const key of ['merge', 'edges', 'blur', 'riso']) {
       const now = String(fxByKey(key)!.code);
       let old = now;
       for (const patch of FX_PATCHES[key]) for (const [from, to] of [...patch].reverse()) old = old.replace(to, from);
@@ -260,6 +272,20 @@ describe('effect alpha', () => {
       expect(upgradeFxCode(key, now)).toBe(now);
     }
     expect(String(fxByKey('merge')!.code)).toContain('uniform float alpha3;');
+  });
+
+  it('seeds saved Riso screen angles without replacing existing ink settings', async () => {
+    const { FX_PATCHES } = await import('./fx2');
+    const current = String(fxByKey('riso')!.code);
+    let old = current;
+    for (const patch of FX_PATCHES.riso) for (const [from, to] of [...patch].reverse()) old = old.replace(to, from);
+    const project = defaultProject();
+    const node = project.scenes[0].graph.nodes[0];
+    node.data = { fx: 'riso', code: old };
+    node.params = { dotSize: [19.59], screenAngle2: [32] };
+    const migrated = migrateProject(project).scenes[0].graph.nodes[0];
+    expect(migrated.data.code).toBe(current);
+    expect(migrated.params).toEqual({ dotSize: [19.59], screenAngle1: [15], screenAngle2: [32], screenAngle3: [45] });
   });
 
   it('upgrades saved scene preset code (Matrix rain falls instead of rising)', async () => {

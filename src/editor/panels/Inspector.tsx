@@ -8,13 +8,14 @@ import { DEFORMABLE, inputEdges, nodeById, NODE_TYPES, paramSpecs } from '../../
 import { isSignalType, signalChannels } from '../../engine/signals';
 import type { ParamSpec } from '../../engine/paramSpec';
 import { resolveParams } from '../../engine/params';
-import { MASTER_SCOPE, paramPath, TRANSITION_LABELS, TRANSITIONS, type Clip, type GraphNode, type Project, type TransitionType } from '../../engine/project';
+import { CLIP_BLEND_LABELS, CLIP_BLEND_MODES, type ClipBlendMode, MASTER_SCOPE, paramPath, TRANSITION_LABELS, TRANSITIONS, type Clip, type GraphNode, type Project, type TransitionType } from '../../engine/project';
 import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useTime } from '../hooks';
 import { keyTimeNow, scopeTimeOffset } from '../keyTime';
-import { engine } from '../runtime';
+import { assetLoader, engine } from '../runtime';
 import { curveGroups, ToneCurveWidget } from './ToneCurveWidget';
 import { SignalPanel } from './SignalPanel';
+import { ParameterTransfer, paramLabel } from './ParameterTransfer';
 
 type KeyState = 'none' | 'automated' | 'keyed';
 
@@ -55,9 +56,6 @@ function fromSlider(spec: ParamSpec, x: number, min: number, max: number) {
 }
 
 const AXIS = ['X', 'Y', 'Z', 'W'];
-
-/** "lineHeight" -> "line height" (explicit labels win). */
-export const paramLabel = (spec: ParamSpec) => spec.label ?? spec.name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
 
 function fmt(v: number, spec: ParamSpec) {
   if (spec.type === 'int') return String(Math.round(v));
@@ -120,6 +118,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
               className="axis-name"
               title="Drag to scrub (Shift fine, Ctrl coarse) · double-click resets this axis"
               onPointerDown={(e) => {
+                if (e.button !== 0) return;
                 const el = e.currentTarget;
                 el.setPointerCapture(e.pointerId);
                 beginGesture();
@@ -152,7 +151,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
   }
   return (
     <>
-      <div className={`param ${spec.size > 1 && !spec.color ? 'param-vec' : ''} ${override ? 'live-tweaked' : ''}`} title={spec.tooltip}>
+      <div className={`param ${spec.size > 1 && !spec.color ? 'param-vec' : ''} ${override ? 'live-tweaked' : ''}`} title={spec.tooltip} data-param={spec.name}>
         {liveEdit ? (
           <span className="live-dot" title={override ? 'Live tweak (not saved to the scene)' : 'Scene value'}>
             {override ? '●' : '·'}
@@ -455,7 +454,10 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
           {node.type === 'model' && (
             <>
               <label>File</label>
-              <select value={String(node.data.assetId ?? '')} onChange={(e) => setNodeData(node.id, { assetId: e.target.value, clipNames: [] })}>
+              <select value={String(node.data.assetId ?? '')} onChange={(e) => {
+                const assetId = e.target.value;
+                setNodeData(node.id, { assetId, clipNames: assetLoader.modelInfo.get(assetId)?.clipNames ?? [] });
+              }}>
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -586,23 +588,25 @@ export function NodeParams({ project, scope, node }: { project: Project; scope: 
   const specs = paramSpecs(node);
   const selectedClipId = useEditor((s) => s.selectedClipId);
   const resolved = resolveParams(project, scope, node, t - scopeTimeOffset(project, scope, t, selectedClipId));
-  return (
-    <section>
-      <h3 className="node-title">
-        <span>
-          <span className="node-type">{NODE_TYPES[node.type]?.label ?? node.type}</span>
-          {node.name && node.name !== NODE_TYPES[node.type]?.label ? ` · ${node.name}` : ''}
-        </span>
-        {typeof node.data.linkId === 'string' && <LinkChip project={project} node={node} />}
-        {specs.length > 0 && (
-          <button
-            title={liveEdit ? 'Drop every live tweak on this node (back to the scene values)' : 'Reset every parameter of this node to its default (removes their keys and modulation). Undo with Ctrl+Z.'}
-            onClick={() => (liveEdit ? liveEdit.reset(node.id) : useEditor.getState().resetParams(node.id))}
-          >
-            ↺ Reset all
-          </button>
-        )}
-      </h3>
+  const heading = (
+    <h3 className="node-title">
+      <span>
+        <span className="node-type">{NODE_TYPES[node.type]?.label ?? node.type}</span>
+        {node.name && node.name !== NODE_TYPES[node.type]?.label ? ` · ${node.name}` : ''}
+      </span>
+      {typeof node.data.linkId === 'string' && <LinkChip project={project} node={node} />}
+      {specs.length > 0 && (
+        <button
+          title={liveEdit ? 'Drop every live tweak on this node (back to the scene values)' : 'Reset every parameter of this node to its default (removes their keys and modulation). Undo with Ctrl+Z.'}
+          onClick={() => (liveEdit ? liveEdit.reset(node.id) : useEditor.getState().resetParams(node.id))}
+        >
+          ↺ Reset all
+        </button>
+      )}
+    </h3>
+  );
+  const contents = (
+    <>
       {!liveEdit && <NodeData project={project} scope={scope} node={node} />}
       {DEFORMABLE.has(node.type) && <p className="muted small hint-line">Vertex deform code: Shader panel (its sliders are below, under Deform).</p>}
       {specs.length === 0 && node.type === 'shader' && (
@@ -626,7 +630,14 @@ export function NodeParams({ project, scope, node }: { project: Project; scope: 
         </ParamGroup>
       ))}
       {specs.length > 0 && !liveEdit && <p className="muted small">◇ static · ◈ animated · ◆ key at playhead. Editing an animated value keys it at the playhead. Click an animated name to open its curve.</p>}
-    </section>
+    </>
+  );
+  return !liveEdit && specs.length > 0 ? (
+    <ParameterTransfer key={node.id} node={node} scope={scope} heading={heading}>
+      {contents}
+    </ParameterTransfer>
+  ) : (
+    <section>{heading}{contents}</section>
   );
 }
 
@@ -662,6 +673,10 @@ function ClipProps({ clip, project }: { clip: Clip; project: Project }) {
         </span>
         <label>Track</label>
         <input type="number" min={0} step={1} value={clip.track} onChange={(e) => updateClip(clip.id, { track: Math.max(0, Math.round(Number(e.target.value))) })} />
+        <label htmlFor="clip-blend-mode">Blend Mode</label>
+        <select id="clip-blend-mode" value={clip.blendMode ?? 'normal'} onChange={(e) => updateClip(clip.id, { blendMode: e.target.value as ClipBlendMode })}>
+          {CLIP_BLEND_MODES.map((mode) => <option key={mode} value={mode}>{CLIP_BLEND_LABELS[mode]}</option>)}
+        </select>
         {(['transition', 'transitionOut'] as const).map((key) => {
           const cur = clip[key] ?? { type: 'cut' as TransitionType, duration: 0 };
           return (

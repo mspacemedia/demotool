@@ -14,6 +14,13 @@ const head = `// Effect: input image on iChannel0. Edit freely; [expose] uniform
 const alphaDecl = (n: number) =>
   `[expose, toggle, default(0), label("use alpha"), tooltip("Cut the layer out by its alpha. A Render 3D's alpha is where its objects are: with Normal, solid objects (even black ones) cover what is below, and the empty background around them does not")]\nuniform float alpha${n};\n`;
 
+export const RISO_SCREEN_DEFAULTS = [15, 75, 45] as const;
+export const RISO_SCREEN_ANGLES = RISO_SCREEN_DEFAULTS.map((angle, index) => {
+  const ink = index + 1;
+  return `[expose, range(-180, 180), default(${angle}), unit("°"), label("ink ${ink} angle"), tooltip("Rotate this ink's dot screen")]
+uniform float screenAngle${ink};`;
+}).join('\n');
+
 export const FX_PATCHES: Record<string, [string, string][][]> = {
   // blur: the tilt-shift band follows the angle (it was always horizontal)
   blur: [
@@ -53,6 +60,20 @@ export const FX_PATCHES: Record<string, [string, string][][]> = {
       ['mode1, opacity1, key1);', 'mode1, opacity1, key1, alpha1);'],
       ['mode2, opacity2, key2);', 'mode2, opacity2, key2, alpha2);'],
       ['mode3, opacity3, key3);', 'mode3, opacity3, key3, alpha3);'],
+    ],
+  ],
+  // Riso: expose the original per-ink dot angles as controls.
+  riso: [
+    [
+      ['uniform float dotSize;\n', 'uniform float dotSize;\n' + RISO_SCREEN_ANGLES + '\n'],
+      [
+        '    float ink = screenInk(cov, fragCoord, i == 0 ? 15.0 : i == 1 ? 75.0 : 45.0, fi, scale);',
+        '    float ink = screenInk(cov, fragCoord, i == 0 ? screenAngle1 : i == 1 ? screenAngle2 : screenAngle3, fi, scale);',
+      ],
+    ],
+    [
+      ["  if (screen == 2) return cov;\n  float cell = dotSize * scale;", "  if (cov <= 0.0) return 0.0;\n  if (screen == 2) return cov;\n  float cell = dotSize * scale;"],
+      ["  return cov > 0.98 ? 1.0 : smoothstep(rad + aa, rad - aa, dist);", "  return cov > 0.98 ? 1.0 : 1.0 - smoothstep(rad - aa, rad + aa, dist);"],
     ],
   ],
   // neon edges: keep the input's alpha instead of making everything opaque

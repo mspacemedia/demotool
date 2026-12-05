@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { BODY, COLLIDER } from '../graph/graph';
 import { paramPath, type GraphNode, type Project, type Scene, type ParamValues } from '../project';
 import type { ObjectRuntime } from '../render/objects';
+import { isSurfaceMesh } from '../render/outline';
 import { fieldForce, type Field } from '../fields';
 import type { Rapier } from './rapier';
 
@@ -41,6 +42,8 @@ export interface PhysicsHost {
   poseAt(objects: PhysicsObject[], t: number): void;
   /** fields wired into the Render 3D, as they are at scene time t (their push / attract move the bodies) */
   fieldsAt?(t: number): Field[];
+  /** fields wired into a body's own node (an Array's "fields" input) at scene time t: their push / attract move its bodies */
+  nodeFieldsAt?(node: GraphNode, t: number): Field[];
 }
 
 interface Body {
@@ -98,7 +101,7 @@ function partGeometry(part: THREE.Object3D, bodyInv: THREE.Matrix4): { points: F
   const v = new THREE.Vector3();
   part.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!isSurfaceMesh(mesh) || !mesh.geometry) return;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos) return;
     m.multiplyMatrices(bodyInv, mesh.matrixWorld);
@@ -345,7 +348,18 @@ export class PhysicsSim {
     }
     const euler = new THREE.Euler();
     const q = new THREE.Quaternion();
-    const fields = host.fieldsAt?.(t).filter((f) => f.forces) ?? [];
+    const sceneFields = host.fieldsAt?.(t).filter((f) => f.forces) ?? [];
+    const ownFields = new Map<string, Field[]>();
+    const fieldsOf = (n: GraphNode): Field[] => {
+      if (!host.nodeFieldsAt) return sceneFields;
+      let f = ownFields.get(n.id);
+      if (!f) {
+        const own = host.nodeFieldsAt(n, t).filter((x) => x.forces);
+        f = own.length ? [...sceneFields, ...own] : sceneFields;
+        ownFields.set(n.id, f);
+      }
+      return f;
+    };
     const force = new THREE.Vector3();
     for (const b of this.bodies) {
       if (b.kind === BODY.static) continue;
@@ -368,6 +382,7 @@ export class PhysicsSim {
         const m = rb.mass();
         rb.addForce({ x: push[0] * m, y: push[1] * m, z: push[2] * m }, true);
       }
+      const fields = fieldsOf(b.node);
       if (fields.length) {
         const at = rb.translation();
         fieldForce(fields, at.x, at.y, at.z, force);

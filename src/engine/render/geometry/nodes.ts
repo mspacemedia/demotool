@@ -205,7 +205,7 @@ export class TerrainRuntime extends GeneratedRuntime {
     const amp = f1(p, 'heightScale', 2);
     const scale = f1(p, 'hillScale', 0.15);
     const oct = Math.max(1, Math.min(8, Math.round(f1(p, 'octaves', 5))));
-    const gain = f1(p, 'roughness', 0.5);
+    const gain = f1(p, 'hillRoughness', 0.5);
     const seed = Math.round(f1(p, 'seed', 1));
     const off = v3(p, 'offset', [0, 0, 0]);
     const scroll = v3(p, 'scroll', [0, 0, 0]);

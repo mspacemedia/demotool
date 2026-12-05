@@ -1,13 +1,16 @@
 // Per-node runtimes for 3D nodes. Each owns its three.js objects and applies resolved params every frame,
 // so every value can be keyframed.
 import * as THREE from 'three';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { ParamValues } from '../project';
+import { modelClipNames, modelMotions } from '../modelMotion';
 import type { SyncFilter } from '../tracker';
 import { DeformProgram } from './shaderProgram';
 import { hitPulse } from '../hits';
 import { detailEdge, subdivide } from './subdivide';
 import { layoutText, type TextLayout } from './text';
+import { OutlineSegments, wideOutlineGeometry } from './outline';
 
 export interface FrameCtx {
   t: number;
@@ -103,6 +106,7 @@ function edgesFor(geo: THREE.BufferGeometry, angle: number): THREE.EdgesGeometry
 /** Per-node materials for the outline styles; deform applies to lines and fill too. */
 export class StyleKit {
   lineMat = new THREE.LineBasicMaterial();
+  private wideLineMat = new LineMaterial({ fog: true, blending: THREE.NoBlending });
   fillMat = new THREE.MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   /** draws nothing: the see-through outline style hides the faces entirely */
   hiddenMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -111,6 +115,7 @@ export class StyleKit {
 
   constructor(deform: DeformProgram) {
     deform.patch(this.lineMat);
+    deform.patchOutline(this.wideLineMat);
     deform.patch(this.fillMat);
   }
 
@@ -120,11 +125,15 @@ export class StyleKit {
     const c = v3(p, 'lineColor', [1, 1, 1]);
     const k = f1(p, 'lineIntensity', 1); // > 1 = HDR, picked up by Bloom
     this.lineMat.color.setRGB(c[0] * k, c[1] * k, c[2] * k);
+    this.wideLineMat.color.copy(this.lineMat.color);
+    this.wideLineMat.linewidth = THREE.MathUtils.clamp(f1(p, 'lineThickness', 1), 1, 16);
     this.fillMat.color.fromArray(v3(p, 'fillColor', [0, 0, 0]));
     this.fillMat.side = sideOf(p, THREE.FrontSide);
     // fill opacity: 0 = depth-only occluder (background shows, back lines still hidden), <1 = translucent tint
     const op = Math.min(1, Math.max(0, f1(p, 'fillOpacity', 1)));
     const translucent = op > 0.001 && op < 0.999;
+    // A translucent hidden-line fill and its strokes must be in the same render queue.
+    this.wideLineMat.transparent = this.style === Style.HiddenLine && translucent;
     if (this.fillMat.transparent !== translucent) this.fillMat.needsUpdate = true;
     this.fillMat.transparent = translucent;
     this.fillMat.opacity = op;
@@ -135,19 +144,22 @@ export class StyleKit {
   /** Point a mesh at the right material for the style and show/hide its outline child. */
   apply(mesh: THREE.Mesh, shaded: THREE.Material | THREE.Material[]): void {
     const wantLines = this.style >= Style.Outlines;
-    let lines = mesh.userData.outline as THREE.LineSegments | undefined;
+    let lines = mesh.userData.outline as THREE.LineSegments | OutlineSegments | undefined;
     if (wantLines) {
       // a geometry may bring its own line drawing (e.g. a sweep's rings)
       const eg = (mesh.geometry.userData.lines as THREE.BufferGeometry | undefined) ?? edgesFor(mesh.geometry, this.angle);
-      if (!lines) {
-        lines = new THREE.LineSegments(eg, this.lineMat);
+      const wide = this.wideLineMat.linewidth > 1;
+      if (!lines || wide !== (lines instanceof OutlineSegments)) {
+        if (lines) mesh.remove(lines);
+        lines = wide ? new OutlineSegments(wideOutlineGeometry(mesh.geometry, eg), this.wideLineMat) : new THREE.LineSegments(eg, this.lineMat);
         lines.frustumCulled = false;
         lines.raycast = () => {};
         // all fills (renderOrder 0) are drawn before any lines, so depth-only / filled faces hide lines behind them
         lines.renderOrder = 1;
         mesh.add(lines);
         mesh.userData.outline = lines;
-      } else if (lines.geometry !== eg) lines.geometry = eg;
+      } else if (lines instanceof OutlineSegments) lines.geometry = wideOutlineGeometry(mesh.geometry, eg);
+      else lines.geometry = eg;
       lines.visible = true;
     } else if (lines) lines.visible = false;
     mesh.material = this.style === Style.Outlines ? this.hiddenMat : this.style === Style.HiddenLine ? this.fillMat : shaded;
@@ -155,6 +167,7 @@ export class StyleKit {
 
   dispose(): void {
     this.lineMat.dispose();
+    this.wideLineMat.dispose();
     this.fillMat.dispose();
     this.hiddenMat.dispose();
   }
@@ -340,6 +353,7 @@ export class ModelRuntime implements ObjectRuntime {
   private source: ModelSource | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private actions: THREE.AnimationAction[] = [];
+  private motions: ReturnType<typeof modelMotions> = [];
   private materials: THREE.Material[] = [];
   /** meshes of the instance with their own (shaded) materials, for render-style switching */
   private meshes: { mesh: THREE.Mesh; shaded: THREE.Material | THREE.Material[]; original: THREE.BufferGeometry }[] = [];
@@ -387,6 +401,7 @@ export class ModelRuntime implements ObjectRuntime {
     this.inner.add(inst);
     this.mixer = new THREE.AnimationMixer(inst);
     this.actions = src.animations.map((clip) => this.mixer!.clipAction(clip));
+    this.motions = modelMotions(modelClipNames(src.animations));
   }
 
   update(p: ParamValues, ctx: FrameCtx): void {
@@ -415,23 +430,24 @@ export class ModelRuntime implements ObjectRuntime {
     this.inner.position.copy(fit ? this.fitOffset.clone().multiplyScalar(this.fitScale) : new THREE.Vector3());
     if (!this.mixer) return;
     const idx = Math.round(f1(p, 'animation')) - 1;
+    const driven = this.motions.some(({ drive }) => f1(p, drive) >= 0.5);
     this.actions.forEach((a, i) => {
-      if (i === idx) {
-        if (!a.isRunning()) a.play();
-        a.enabled = true;
-        a.setEffectiveWeight(1);
-      } else {
+      const motion = this.motions[i];
+      if (driven ? f1(p, motion.drive) < 0.5 : i !== idx) {
         a.stop();
+        return;
       }
+      if (!a.isScheduled()) a.play();
+      a.enabled = true;
+      const duration = a.getClip().duration;
+      if (driven) {
+        a.time = THREE.MathUtils.clamp(f1(p, motion.progress), 0, 1) * duration;
+        return;
+      }
+      const dur = duration || 1;
+      const time = f1(p, 'manualTime') >= 0.5 ? f1(p, 'animTime') : (ctx.local - f1(p, 'animOffset')) * f1(p, 'animSpeed', 1);
+      a.time = f1(p, 'animLoop', 1) >= 0.5 ? ((time % dur) + dur) % dur : Math.min(dur, Math.max(0, time));
     });
-    const action = this.actions[idx];
-    if (action) {
-      const dur = action.getClip().duration || 1;
-      let time = f1(p, 'manualTime') >= 0.5 ? f1(p, 'animTime') : (ctx.local - f1(p, 'animOffset')) * f1(p, 'animSpeed', 1);
-      time = f1(p, 'animLoop', 1) >= 0.5 ? ((time % dur) + dur) % dur : Math.min(dur, Math.max(0, time));
-      action.time = time;
-      action.paused = false;
-    }
     this.mixer.update(0);
   }
 
@@ -447,6 +463,7 @@ export class ModelRuntime implements ObjectRuntime {
     this.instance = null;
     this.mixer = null;
     this.actions = [];
+    this.motions = [];
   }
 
   dispose(): void {

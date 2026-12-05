@@ -132,7 +132,34 @@ if (uImgOn > 0.5) {
   dtImgMix = uImgAmount * uImgGlow;                                   // glow: replaces the shading at the end
 }
 `;
-const IMAGE_MAP_OUTPUT = `outgoingLight = mix(outgoingLight, dtImgColor, dtImgMix);`;
+const IMAGE_MAP_OUTPUT = `outgoingLight = mix(outgoingLight, dtImgColor, dtImgMix);
+if (uMirror > 0.0 && vDtMirror.w > 0.0) {
+  // planar mirror: the scene rendered from the mirrored camera (render/mirror.ts), blurred via its mips by roughness.
+  // Metal tints the reflection with its colour; other surfaces reflect more at glancing angles (Fresnel).
+  float dtRough = 0.0, dtMetal = 0.0, dtFres = 0.0;
+  vec3 dtBase = vec3(1.0);
+#ifdef STANDARD
+  dtRough = roughnessFactor;
+  dtMetal = metalnessFactor;
+  dtBase = diffuseColor.rgb;
+  dtFres = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 5.0);
+#endif
+  // alpha = something was reflected there (empty sky leaves the surface as it is, so a background image still shows)
+  vec4 dtRefl = textureLod(uMirrorTex, vDtMirror.xy / vDtMirror.w, dtRough * 6.0);
+  vec3 dtTint = mix(vec3(1.0), dtBase, dtMetal);
+  float dtW = uMirror * mix(mix(uMirror, 1.0, dtFres), 1.0, dtMetal) * clamp(dtRefl.a, 0.0, 1.0);
+  outgoingLight = mix(outgoingLight, dtRefl.rgb / max(dtRefl.a, 1e-3) * dtTint, dtW);
+}`;
+// planar mirror (Material "mirror" param): projective coordinates into the mirrored render
+const MIRROR_PARS_VERTEX = `
+uniform mat4 uMirrorMat;
+varying vec4 vDtMirror;
+`;
+const MIRROR_PARS_FRAGMENT = `
+uniform sampler2D uMirrorTex;
+uniform float uMirror;
+varying vec4 vDtMirror;
+`;
 
 /**
  * Vertex deform code shared by all materials of one node. Materials are patched via onBeforeCompile;
@@ -163,12 +190,21 @@ export class DeformProgram {
     uImgXform: { value: new THREE.Vector4(1, 1, 0, 0) },
     uImgRefract: { value: 0.08 },
     uViewSize: { value: new THREE.Vector2(1, 1) },
+    // planar mirror: amount (0 = off), the mirrored render and world -> its texture coordinates
+    uMirror: { value: 0 },
+    uMirrorTex: { value: null },
+    uMirrorMat: { value: new THREE.Matrix4() },
   };
+  /** the mirrored render of this node's mirror (engine.renderMirrors) */
+  mirrorTarget: THREE.WebGLRenderTarget | null = null;
   private code: string | null = null;
 
   /** Bind the image input (null = off) and its mapping params for this frame. */
   setImage(tex: THREE.Texture | null, p: Record<string, number[] | undefined>, viewSize: [number, number], t: number): void {
     const u = this.uniforms;
+    const g0 = (k: string, d: number) => p[k]?.[0] ?? d;
+    u.uMirror.value = Math.max(0, Math.min(1, g0('mirror', 0)));
+    if (u.uMirror.value <= 0) u.uMirrorTex.value = null;
     u.uImg.value = tex;
     u.uImgOn.value = tex ? 1 : 0;
     if (!tex) return;
@@ -219,9 +255,15 @@ export class DeformProgram {
     (mat as THREE.Material & { defines?: Record<string, string> }).defines = { ...(mat as THREE.Material & { defines?: Record<string, string> }).defines, USE_UV: '' };
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+${MIRROR_PARS_VERTEX}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>
+vDtMirror = uMirrorMat * modelMatrix * vec4(transformed, 1.0);`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-${IMAGE_MAP_PARS}`)
+${IMAGE_MAP_PARS}
+${MIRROR_PARS_FRAGMENT}`)
         .replace('#include <emissivemap_fragment>', `${IMAGE_MAP_FRAGMENT}
 #include <emissivemap_fragment>`)
         .replace('#include <opaque_fragment>', `${IMAGE_MAP_OUTPUT}
@@ -244,6 +286,22 @@ ${IMAGE_MAP_PARS}`)
       this.injectVertex(shader);
     };
     mat.customProgramCacheKey = () => `${this.key}:${extraKey}`;
+    mat.needsUpdate = true;
+  }
+
+  /** Deform each endpoint before the LineMaterial expands the segment in screen space. */
+  patchOutline(mat: THREE.Material): void {
+    this.materials.add(mat);
+    mat.onBeforeCompile = (shader) => {
+      if (!this.injection) return;
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${this.injection}\n`)
+        // Outline edges don't have surface normals, just like the one-pixel LineSegments.
+        .replace('vec4( instanceStart, 1.0 )', 'vec4(dtDeform(instanceStart, vec3(0.0)), 1.0)')
+        .replace('vec4( instanceEnd, 1.0 )', 'vec4(dtDeform(instanceEnd, vec3(0.0)), 1.0)');
+    };
+    mat.customProgramCacheKey = () => `${this.key}:outline`;
     mat.needsUpdate = true;
   }
 

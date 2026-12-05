@@ -1,4 +1,5 @@
 import { param, type ParamSpec } from '../paramSpec';
+import { modelMotions } from '../modelMotion';
 import { C64_NAMES, MACHINE_NAMES } from '../render/retroMachines';
 import { PIN_MODES } from '../physics/cloth';
 import type { Graph, GraphEdge, GraphNode, ParamValues } from '../project';
@@ -59,19 +60,29 @@ const matte = (): ParamSpec =>
 const renderStyle = (): ParamSpec[] => [
   param('style', 'int', 0, { options: STYLES, header: 'Render style' }),
   param('edgeAngle', 'float', 20, { min: 1, max: 90, unit: '°', label: 'edge angle', tooltip: 'Outlines: only draw edges where faces meet at more than this angle (hides triangle diagonals)' }),
+  param('lineThickness', 'float', 1, { min: 1, max: 16, step: 0.1, unit: 'px', label: 'Line Thickness', tooltip: 'Stroke width in output pixels for all three outline styles' }),
   param('lineColor', 'vec3', [1, 1, 1], { color: true, label: 'line colour' }),
   param('lineIntensity', 'float', 1, { min: 0, max: 10, label: 'line brightness', tooltip: 'Above 1 glows with a Bloom effect' }),
   param('fillColor', 'vec3', [0, 0, 0], { color: true, label: 'fill colour', tooltip: 'Hidden-line style: colour of the faces that hide lines behind them' }),
   param('fillOpacity', 'float', 1, { min: 0, max: 1, label: 'fill opacity', tooltip: 'Hidden-line style: 0 = invisible faces that still hide the lines behind them (background shows through), 1 = solid' }),
 ];
 
-export const MAP_MODES = ['UV (texture)', 'Screen (window into the image)', 'Refract (glass)', 'Reflect (chrome)'];
+export const MAP_MODES = ['UV (texture)', 'Screen (window into the image)', 'Refract (glass)', 'Matcap (fake chrome)'];
+/** Real planar reflection of the scene (render/mirror.ts). Blur comes from roughness, tint from colour × metalness. */
+const mirrorParam = (header?: string): ParamSpec =>
+  param('mirror', 'float', 0, {
+    min: 0,
+    max: 1,
+    ...(header ? { header } : {}),
+    tooltip:
+      'Reflect the rest of the scene. Roughness blurs the reflection; metal tints it with its colour, other surfaces reflect more at glancing angles. Flat objects only (a Plane, or the flattest side of the object). Costs one extra render of the scene',
+  });
 /** Mapping of the "image" input onto a 3D object's surface. */
 const imageMap = (): ParamSpec[] => [
   param('mapMode', 'int', 1, { options: MAP_MODES, header: 'Image map', label: 'mapping', tooltip: 'How the image wired into the "image" port lands on the surface' }),
   param('mapAmount', 'float', 1, { min: 0, max: 1, label: 'amount' }),
   param('mapGlow', 'float', 0.5, { min: 0, max: 1, label: 'glow', tooltip: '0 = image is painted on and lit, 1 = image glows (unlit)' }),
-  param('mapRefract', 'float', 0.08, { min: -0.5, max: 0.5, label: 'refraction', tooltip: 'Refract / Reflect: how much the surface bends the image' }),
+  param('mapRefract', 'float', 0.08, { min: -0.5, max: 0.5, label: 'bend', tooltip: 'Refract / Matcap: how much the surface bends the image' }),
   param('mapScale', 'vec2', [1, 1], { min: -4, max: 4, label: 'scale' }),
   param('mapOffset', 'vec2', [0, 0], { min: -1, max: 1, label: 'offset' }),
   param('mapScroll', 'vec2', [0, 0], { min: -2, max: 2, label: 'scroll', tooltip: 'Offset per second' }),
@@ -137,7 +148,8 @@ export const ARRAY_MODE = { line: 0, grid: 1, circle: 2, spiral: 3, scatter: 4, 
 /** Upper limit of copies an Array node makes (grid counts are clamped to it). */
 export const MAX_ARRAY_COPIES = 1000;
 
-export const EMIT_SHAPES = ['Point', 'Sphere (volume)', 'Box (volume)', 'Disc', 'Ring', 'Line'];
+export const PARTICLE_COLLIDE = ['Off', 'Physics bodies', 'Every object'];
+export const EMIT_SHAPES =['Point', 'Sphere (volume)', 'Box (volume)', 'Disc', 'Ring', 'Line'];
 export const EMIT_SHAPE = { point: 0, sphere: 1, box: 2, disc: 3, ring: 4, line: 5 } as const;
 export const PARTICLE_SHAPES = ['Sphere', 'Cube', 'Tetrahedron', 'Diamond (octahedron)'];
 
@@ -169,12 +181,12 @@ const arrayParams = (): ParamSpec[] => [
 
 /** A field (effector): a shape whose weight scales effects on Array copies, particles and physics bodies. */
 const fieldParams = (): ParamSpec[] => [
-  param('shape', 'int', 0, { options: FIELD_SHAPES, header: 'Shape', tooltip: 'Where it acts. Linear: a ramp along its y axis. Noise: patches. Radial wave: rings moving out from the centre' }),
+  param('shape', 'int', 0, { options: FIELD_SHAPES, header: 'Shape', tooltip: 'Where it acts. Linear: a ramp along its y axis. Noise: patches. Radial wave: rings moving out from the centre. Object: the shape of the object wired into the "object" input of the field, carried by the field like a child (size 1.5 = the object as it is)' }),
   param('position', 'vec3', [0, 0, 0], { min: -10, max: 10 }),
   param('rotation', 'vec3', [0, 0, 0], { min: -180, max: 180, ...deg }),
   param('scale', 'vec3', [1.5, 1.5, 1.5], { min: 0, max: 20, label: 'size', tooltip: 'Sphere: radius. Box, Linear: size. Noise: stretches the pattern. Radial wave: how far the rings reach' }),
   param('scaleAll', 'float', 1, { min: 0, max: 10, label: 'size ×', tooltip: 'Uniform size multiplier (animate it to grow the field)' }),
-  param('softness', 'float', 0.5, { min: 0, max: 1, tooltip: 'Width of the soft edge, as a part of the size (Noise: lower = more contrast)' }),
+  param('softness', 'float', 0.5, { min: 0, max: 1, tooltip: 'Width of the soft edge, as a part of the size (Noise: lower = more contrast. Object: how far outside the object it still acts, as a part of its radius; 0 = only inside)' }),
   param('falloff', 'int', 0, { options: FIELD_FALLOFFS, tooltip: 'How the weight rises across the soft edge' }),
   param('invert', 'float', 0, { toggle: true, tooltip: 'Act outside the shape instead of inside' }),
   param('strength', 'float', 1, { min: -2, max: 2, tooltip: 'Multiplies every effect (negative = the opposite effect)' }),
@@ -190,7 +202,7 @@ const fieldParams = (): ParamSpec[] => [
   param('colourAmount', 'float', 0, { min: 0, max: 1, label: 'colour amount', tooltip: 'Paint things inside the field with the colour' }),
   param('brightness', 'float', 0, { min: -1, max: 10, tooltip: 'Brighten (or darken) things inside the field. Above 0 on glowing particles works well with Bloom' }),
   param('push', 'vec3', [0, 0, 0], { min: -50, max: 50, header: 'Forces', tooltip: 'Wind: accelerates particles and physics bodies inside the field (units/s²)' }),
-  param('attract', 'float', 0, { min: -50, max: 50, tooltip: 'Pulls particles and physics bodies towards the centre (negative pushes them away)' }),
+  param('attract', 'float', 0, { min: -50, max: 50, tooltip: 'Pulls particles and physics bodies towards the field\'s centre, so it only needs a strength (push is a direction, so it has x / y / z). Negative pushes them away' }),
 ];
 
 /** A particle emitter: deterministic, so scrubbing and exports always show the same particles. */
@@ -212,6 +224,14 @@ const particleParams = (): ParamSpec[] => [
   param('turbFreq', 'float', 1, { min: 0.1, max: 10, label: 'turb freq' }),
   param('floor', 'float', 0, { toggle: true, tooltip: 'Particles stop at the floor height instead of falling through' }),
   param('floorHeight', 'float', 0, { min: -10, max: 10, label: 'floor height' }),
+  param('collide', 'int', 0, {
+    options: PARTICLE_COLLIDE,
+    header: 'Collisions',
+    label: 'hit objects',
+    tooltip: 'Particles bounce off other objects of the same Render 3D. Physics bodies: only objects whose Physics body is set (e.g. a Static ground). Spheres collide as spheres, everything else as its own box (a Plane is a thin box)',
+  }),
+  param('bounce', 'float', 0, { min: 0, max: 1.2, tooltip: 'How much speed a particle keeps when it hits the floor or an object: 0 = stops / slides, 1 = bounces back as fast' }),
+  param('friction', 'float', 0.2, { min: 0, max: 1, tooltip: 'Speed along the surface lost on each hit' }),
   param('flock', 'float', 0, { toggle: true, header: 'Flock', label: 'boids', tooltip: 'Particles flock like birds or fish, steering by their neighbours (gravity is ignored; fields push and attract them)' }),
   param('separation', 'float', 1, { min: 0, max: 5, tooltip: 'How strongly they keep apart' }),
   param('alignment', 'float', 1, { min: 0, max: 5, tooltip: 'How strongly they fly the same way as their neighbours' }),
@@ -330,6 +350,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('fit', 'float', 1, { toggle: true, tooltip: 'Normalise to ~2 units, centred, standing on the ground' }),
       ...subdivision(),
       deformSpace(),
+      mirrorParam('Material'),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -356,6 +377,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.6, { min: 0, max: 1 }),
       param('roughness', 'float', 0.25, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -390,6 +412,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.9, 0.9, 1], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.8, { min: 0, max: 1 }),
       param('roughness', 'float', 0.2, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [1, 0.3, 0.8], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -460,6 +483,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -485,6 +509,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -509,7 +534,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('heightScale', 'float', 2, { min: -20, max: 20, label: 'height' }),
       param('hillScale', 'float', 0.15, { min: 0.005, max: 2, header: 'Noise', label: 'noise scale', tooltip: 'Smaller = wider hills' }),
       param('octaves', 'int', 5, { min: 1, max: 8, step: 1, tooltip: 'Layers of detail' }),
-      param('roughness', 'float', 0.5, { min: 0, max: 1, tooltip: 'How strong each finer layer is' }),
+      param('hillRoughness', 'float', 0.5, { min: 0, max: 1, label: 'roughness', tooltip: 'How strong each finer layer is' }),
       param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
       param('offset', 'vec3', [0, 0, 0], { min: -100, max: 100, tooltip: 'Slide the landscape (x and z)' }),
       param('scroll', 'vec3', [0, 0, 0], { min: -50, max: 50, unit: '/s', tooltip: 'Keep sliding the landscape (x and z, units a second): an endless flight. Height image: wraps around' }),
@@ -523,6 +548,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -553,6 +579,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 2, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -573,6 +600,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -602,6 +630,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.8, 0.85], { color: true, header: 'Material' }),
       param('metalness', 'float', 0.3, { min: 0, max: 1 }),
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -617,7 +646,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     inputs: { object: { type: 'object' } },
     outputs: { object: 'object' },
     params: [
-      param('pieces', 'int', 24, { min: 2, max: 200, step: 1, header: 'Fracture', tooltip: 'Number of cells the object is cut into (each mesh is cut as its convex shape)' }),
+      param('pieces', 'int', 24, { min: 2, max: 200, step: 1, header: 'Fracture', tooltip: 'Number of Voronoi cells used to cut the source meshes' }),
       param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
       param('explode', 'float', 0, { min: 0, max: 1, tooltip: 'Fly the pieces apart (without physics). Keyframe it from 0 to 1' }),
       param('distance', 'float', 2, { min: 0, max: 20, tooltip: 'How far the pieces fly at explode 1' }),
@@ -661,6 +690,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [0.8, 0.15, 0.2], { color: true, header: 'Material' }),
       param('metalness', 'float', 0, { min: 0, max: 1 }),
       param('roughness', 'float', 0.8, { min: 0, max: 1 }),
+      mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
       ...renderStyle(),
@@ -673,7 +703,8 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     type: 'field',
     label: 'Field',
     category: '3d',
-    inputs: {},
+    // object: Object shape takes the shape of this object (it needn't be drawn)
+    inputs: { object: { type: 'object' } },
     outputs: { field: 'field' },
     params: fieldParams(),
   },
@@ -712,6 +743,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('color', 'vec3', [1, 1, 1], { color: true, header: 'Look', label: 'colour', tooltip: 'Colour at the top of each line' }),
       param('colorBottom', 'vec3', [1, 1, 1], { color: true, label: 'bottom colour', tooltip: 'Colour at the bottom of each line (the same as colour = no gradient)' }),
       param('opacity', 'float', 1, { min: 0, max: 1 }),
+      param('transparentBackground', 'float', 0, { toggle: true, label: 'Transparent Background', tooltip: 'With no image connected, output only the title, outline and shadow. Use Alpha Over on the clip.' }),
       param('outline', 'float', 0, { min: 0, max: 0.2, tooltip: 'Outline width, in text heights' }),
       param('outlineColor', 'vec3', [0, 0, 0], { color: true, label: 'outline colour' }),
       param('shadow', 'vec2', [0, 0], { min: -0.5, max: 0.5, tooltip: 'Drop shadow offset (x, y), in text heights. 0, 0 = none' }),
@@ -875,9 +907,20 @@ export function paramSpecs(node: GraphNode): ParamSpec[] {
   let base = NODE_TYPES[node.type]?.params ?? [];
   if (node.type === 'model') {
     // animation choices come from the loaded file
-    const clips = Array.isArray(node.data.clipNames) ? (node.data.clipNames as string[]) : [];
-    const options = ['(none)', ...clips];
+    const clips = Array.isArray(node.data.clipNames) ? node.data.clipNames : [];
+    const motions = modelMotions(clips);
+    const options = ['(none)', ...motions.map((motion) => motion.label)];
     base = base.map((p) => (p.name === 'animation' ? { ...p, options, max: options.length - 1 } : p));
+    base = [...base, ...motions.flatMap(({ label, drive, progress }, i) => [
+      param(drive, 'float', 0, {
+        label: `Drive ${label}`, toggle: true, header: i === 0 ? 'Motion controls' : undefined,
+        tooltip: 'Sample this clip at its progress value. Enabled motions take over from clock or manual-time playback.',
+      }),
+      param(progress, 'float', 0, {
+        label, min: 0, max: 1, step: 0.01,
+        tooltip: 'Clip progress. 0 is the first pose and 1 is the last pose. Keyframe or modulate this value to drive the motion.',
+      }),
+    ])];
   }
   if (node.type === 'spline') {
     // one point param per control point (data.pointCount), so every point can be keyframed

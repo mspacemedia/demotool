@@ -3,11 +3,13 @@
 // source's own animation (letters, deform shaders, render styles) shows in every copy. Copies are separate
 // objects, so each one can be its own physics body.
 import * as THREE from 'three';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { ARRAY_MODE, MAX_ARRAY_COPIES } from '../graph/graph';
 import type { ParamValues } from '../project';
 import type { FrameCtx, ObjectRuntime } from './objects';
 import { fieldEffect, newEffect, type Field } from '../fields';
 import { deformOfMaterial } from './shaderProgram';
+import { isSurfaceMesh, OutlineSegments } from './outline';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 
 const DEG = Math.PI / 180;
@@ -220,8 +222,7 @@ export class ArrayRuntime implements ObjectRuntime {
     src.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     src.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry?.getAttribute('position')) meshes.push(m);
+      if (isSurfaceMesh(o) && o.geometry?.getAttribute('position')) meshes.push(o);
     });
     const key = `${n}|${seed}|${meshes.map((m) => m.geometry.uuid).join(',')}`;
     if (this.surfaceSamples?.key !== key) {
@@ -284,7 +285,12 @@ export class ArrayRuntime implements ObjectRuntime {
       this.tintMats.set(m, tm);
       this.allTintMats.add(tm);
     }
-    tm.copy(src);
+    if (src instanceof LineMaterial && tm instanceof LineMaterial) {
+      // ShaderMaterial.copy replaces the uniforms the renderer currently holds.
+      tm.color.copy(src.color);
+      tm.linewidth = src.linewidth;
+      tm.transparent = src.transparent;
+    } else tm.copy(src);
     // a source recompile (deform code edited) must recompile the copy too
     if (this.tintVersion.get(tm) !== src.version) (this.tintVersion.set(tm, src.version), (tm.needsUpdate = true));
     // keep the source's shader patches (deform, image map): same program, so no extra compile
@@ -341,7 +347,9 @@ export class ArrayRuntime implements ObjectRuntime {
     }
     c.clear();
     for (const { src } of this.leaves) {
-      const m = (src as THREE.LineSegments).isLineSegments ? new THREE.LineSegments(src.geometry, src.material) : new THREE.Mesh(src.geometry, src.material);
+      const m = src instanceof OutlineSegments ? new OutlineSegments(src.geometry, src.material)
+        : (src as THREE.LineSegments).isLineSegments ? new THREE.LineSegments(src.geometry, src.material)
+        : new THREE.Mesh(src.geometry, src.material);
       m.matrixAutoUpdate = false;
       c.add(m);
     }

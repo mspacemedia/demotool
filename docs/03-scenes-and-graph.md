@@ -33,6 +33,10 @@ Every scene is a graph of nodes. Open the **Graph** tab (next to Shader) to see 
 
 ![The Graph panel](images/graph.png)
 
+### Preview the camera or a node
+
+Click **Preview** in the Graph toolbar to open the inset. **Camera output** shows the final picture at the playhead, even while the Viewport is in Free view. **Selected node** follows the Graph selection and shows that node’s image before downstream effects. It also works on unwired image-producing nodes. For a Render 3D node, choose a pass from the output menu. The Viewport keeps its current mode and the graph wiring stays in place.
+
 ### Ports and wires
 Ports are coloured by type, and a wire only connects matching colours:
 
