@@ -173,6 +173,7 @@ export class ArrayRuntime implements ObjectRuntime {
     const jRot = f1(p, 'jitterRot') * DEG;
     const jScale = f1(p, 'jitterScale');
     const reveal = f1(p, 'reveal', 1);
+    const reverse = f1(p, 'revealReverse') >= 0.5;
     const waveAmp = f1(p, 'waveAmp');
     const waveDir = v3(p, 'waveDir', [0, 1, 0]);
     const waveFreq = f1(p, 'waveFreq', 0.5);
@@ -183,8 +184,8 @@ export class ArrayRuntime implements ObjectRuntime {
     for (let i = 0; i < n; i++) {
       const c = this.copies[i];
       const L = layout[i];
-      // reveal: copies grow in one after another
-      const kk = Math.min(1, Math.max(0, reveal * n - i));
+      // reveal: copies grow in one after another (reverse order: from the last copy back to the first)
+      const kk = Math.min(1, Math.max(0, reveal * n - (reverse ? n - 1 - i : i)));
       const grow = 1 - Math.pow(1 - kk, 3);
       c.visible = kk > 0;
       const wave = waveAmp * Math.sin(i * waveFreq * Math.PI * 2 - ctx.local * waveSpeed);

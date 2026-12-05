@@ -187,6 +187,7 @@ const arrayParams = (): ParamSpec[] => [
   param('jitterScale', 'float', 0, { min: 0, max: 1, label: 'scale', tooltip: '0 = all the same size, 1 = sizes from 0 to 2×' }),
   param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
   param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Fraction of copies shown; they grow in one after another' }),
+  param('revealReverse', 'float', 0, { toggle: true, label: 'reverse order', tooltip: 'Reveal from the last copy to the first, so copies are added from the other end' }),
   param('waveAmp', 'float', 0, { min: 0, max: 3, label: 'wave' }),
   param('waveDir', 'vec3', [0, 1, 0], { min: -1, max: 1, label: 'wave direction' }),
   param('waveFreq', 'float', 0.5, { min: 0, max: 4, label: 'wave freq', tooltip: 'Waves per copy index… 0.5 = neighbours move half a wave apart' }),

@@ -44,6 +44,21 @@ describe('array layout', () => {
     source.dispose();
   });
 
+  it('reveals copies from the last one back to the first with reverse order on', () => {
+    const source = new MeshRuntime();
+    source.update(withParams('mesh', {}), ctx(0));
+    const rt = new ArrayRuntime();
+    rt.setSource(source.object, 0);
+    const shown = (revealReverse: number) => {
+      rt.update(withParams('array', { mode: [0], count: [4], reveal: [0.5], revealReverse: [revealReverse] }), ctx(0));
+      return rt.object.children.map((c) => c.visible);
+    };
+    expect(shown(0)).toEqual([true, true, false, false]);
+    expect(shown(1)).toEqual([false, false, true, true]);
+    rt.dispose();
+    source.dispose();
+  });
+
   it('lays out grids, centred or growing from the position, within the copy budget', () => {
     const g = arrayLayout(withParams('array', { mode: [1], grid: [3, 2, 1], spacing: [1, 1, 1] }));
     expect(g).toHaveLength(6);

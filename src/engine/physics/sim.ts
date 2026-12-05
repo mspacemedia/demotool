@@ -64,7 +64,7 @@ const MOTION_PARAMS = new Set([
   'position', 'rotation', 'scale', 'size', 'visible',
   'body', 'collider', 'perLetter', 'mass', 'bounce', 'friction', 'velocity', 'spinVelocity', 'push', 'damping',
   'shape', 'detail', 'smooth', 'fit', 'depth', 'bevel', 'tracking', 'lineHeight', 'align',
-  'reveal', 'waveAmp', 'waveFreq', 'waveSpeed', 'beatBounce', 'scatter', 'letterSpin',
+  'reveal', 'revealReverse', 'waveAmp', 'waveFreq', 'waveSpeed', 'beatBounce', 'scatter', 'letterSpin',
   // Array layout
   'mode', 'count', 'grid', 'spacing', 'center', 'radius', 'arc', 'rise', 'faceOut', 'stepRotation', 'stepScale', 'spin',
   'jitterPos', 'jitterRot', 'jitterScale', 'seed', 'waveDir',
