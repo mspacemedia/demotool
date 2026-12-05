@@ -26,12 +26,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FX, fxNodeData } from '../../engine/fx';
 import { presetByKey } from '../../engine/shaderLibrary';
 import { openLibrary } from '../library/Library';
-import { NODE_TYPES, type PortType } from '../../engine/graph/graph';
+import type { LibTab } from '../library/catalog';
+import { NODE_TYPES, primaryInput, type PortType } from '../../engine/graph/graph';
 import { autoLayout, canConnect } from '../../engine/graph/ops';
+import { errorSummary } from '../../engine/shaders/glsl';
 import type { GraphNode, Scene } from '../../engine/project';
 import { beginGesture, endGesture, nodeClipboard, useEditor } from '../store/store';
 import { PasteDialog } from './PasteDialog';
 import { GraphPreview } from './GraphPreview';
+import { ShortcutsButton } from '../ShortcutsOverlay';
 
 /** Wire with a × button at its middle (on hover / when selected) that disconnects it. */
 function DemoEdge(props: EdgeProps) {
@@ -94,7 +97,7 @@ function wireField(scene: Scene, prevId: string | null) {
 const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0' };
 const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑' };
 
-type DemoData = { node: GraphNode; errors: number };
+type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;
 
 function nodeTitle(n: GraphNode): string {
@@ -123,7 +126,11 @@ function DemoNodeView({ data, selected }: NodeProps<DemoNode>) {
             🔗
           </span>
         )}
-        {data.errors > 0 && <span className="err">✖</span>}
+        {data.errors > 0 && (
+          <span className="err" title={data.errorText} aria-label={`GLSL errors: ${data.errorText}`}>
+            ✖
+          </span>
+        )}
       </div>
       <div className="gnode-ports">
         <div className="col">
@@ -190,6 +197,12 @@ function GraphInner() {
     if (el.closest('input, textarea, select, .cm-editor, .graph-preview')) return;
     // Del / Backspace: handled here, so it only acts while the Graph has focus (React Flow's own delete key
     // listens on the whole document, so Delete on a timeline clip used to remove the selected nodes too)
+    // Tab: add a node where the mouse is
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && scene) {
+      e.preventDefault();
+      openAdd(mouse.current ?? undefined);
+      return;
+    }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && scene) {
       const gone = new Set(nodes.filter((n) => n.selected && n.deletable !== false).map((n) => n.id));
       const wires = edges.filter((x) => x.selected && !gone.has(x.source) && !gone.has(x.target));
@@ -224,7 +237,7 @@ function GraphInner() {
           id: n.id,
           type: 'demo' as const,
           position: dragging.current && old ? old.position : { x: p[0], y: p[1] },
-          data: { node: n, errors: compileErrors[n.id]?.length ?? 0 },
+          data: { node: n, errors: compileErrors[n.id]?.length ?? 0, errorText: errorSummary(compileErrors[n.id]) },
           selected: n.id === selectedNodeId,
           deletable: n.type !== 'output',
         };
@@ -286,7 +299,10 @@ function GraphInner() {
   };
   // drag a wire's end: drop it on another port to rewire, or on empty space to disconnect
   const reconnected = useRef(false);
-  const onReconnectStart = () => (reconnected.current = false);
+  const onReconnectStart = () => {
+    reconnected.current = false;
+    newWire.current = false;
+  };
   const onReconnect = (old: Edge, c: Connection) => {
     reconnected.current = true;
     if (!scene || !c.sourceHandle || !c.targetHandle) return;
@@ -307,11 +323,70 @@ function GraphInner() {
 
   const models = project.assets.filter((a) => a.kind === 'model');
   const images = project.assets.filter((a) => a.kind === 'image');
-  const addAtCenter = (value: string) => {
-    if (!scene || !value) return;
+  /** Add a library item at a screen point (default: the middle of the graph). Returns the new node's id. */
+  const addAt = (value: string, at?: { x: number; y: number }, anchor: 'centre' | 'left' | 'right' = 'centre'): string | null => {
+    if (!scene || !value) return null;
     const r = wrap.current!.getBoundingClientRect();
-    const p = flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    const pos: [number, number] = [Math.round(p.x - 80), Math.round(p.y - 30)];
+    const p = flow.screenToFlowPosition(at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    // centre on the point, or put the node's input (left) / output (right) side at it, for a dropped wire
+    const dx = anchor === 'left' ? 0 : anchor === 'right' ? -180 : -80;
+    const pos: [number, number] = [Math.round(p.x + dx), Math.round(p.y - 30)];
+    const before = useEditor.getState().selectedNodeId;
+    const count = scene.graph.nodes.length;
+    addItem(value, pos);
+    const after = useEditor.getState();
+    const now = after.project.scenes.find((x) => x.id === scene.id);
+    return now && now.graph.nodes.length > count && after.selectedNodeId !== before ? after.selectedNodeId : null;
+  };
+  const addAtCenter = (value: string) => void addAt(value);
+
+  /** Where the mouse is over the graph (Tab adds there). */
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  /** a new wire being dragged (not an existing one being moved) */
+  const newWire = useRef(false);
+
+  /** Open the library to add a node at a point; with `wire`, connect it to the port the wire came from. */
+  const openAdd = (at: { x: number; y: number } | undefined, wire?: { nodeId: string; port: string; side: 'source' | 'target' }) => {
+    if (!scene) return;
+    const sceneId = scene.id;
+    let tabs: LibTab[] = ['nodes', 'scenes', 'effects'];
+    if (wire) {
+      const from = scene.graph.nodes.find((n) => n.id === wire.nodeId);
+      const type = from && (wire.side === 'source' ? NODE_TYPES[from.type]?.outputs[wire.port] : NODE_TYPES[from.type]?.inputs[wire.port]?.type);
+      if (type === 'image') tabs = wire.side === 'source' ? ['effects', 'nodes'] : ['scenes', 'nodes', 'effects'];
+      else tabs = ['nodes'];
+    }
+    openLibrary({
+      title: wire ? 'Add a node and connect it' : 'Add a node here',
+      tabs,
+      onPick: (id) => {
+        beginGesture();
+        const added = addAt(id === 'preset:' ? 'type:shader' : id, at, wire ? (wire.side === 'source' ? 'left' : 'right') : 'centre');
+        if (added && wire) autoWire(sceneId, added, wire);
+        endGesture();
+      },
+    });
+  };
+
+  /** Connect a new node to the port a dropped wire came from: its first matching input (or output). */
+  const autoWire = (sceneId: string, added: string, wire: { nodeId: string; port: string; side: 'source' | 'target' }) => {
+    const sc = useEditor.getState().project.scenes.find((x) => x.id === sceneId);
+    const node = sc?.graph.nodes.find((n) => n.id === added);
+    if (!sc || !node) return;
+    const def = NODE_TYPES[node.type];
+    if (wire.side === 'source') {
+      const first = primaryInput(node);
+      const ports = [...(first ? [first] : []), ...Object.keys(def?.inputs ?? {})];
+      const port = ports.find((p) => canConnect(sc, wire.nodeId, wire.port, added, p));
+      if (port) st.connectPorts(sceneId, wire.nodeId, wire.port, added, port);
+    } else {
+      const port = Object.keys(def?.outputs ?? {}).find((p) => canConnect(sc, added, p, wire.nodeId, wire.port));
+      if (port) st.connectPorts(sceneId, added, port, wire.nodeId, wire.port);
+    }
+  };
+
+  const addItem = (value: string, pos: [number, number]) => {
+    if (!scene) return;
     const [kind, arg] = value.split(':');
     if (kind === 'type') {
       const prev = useEditor.getState().selectedNodeId;
@@ -347,7 +422,7 @@ function GraphInner() {
 
   if (!scene) return <div className="muted" style={{ padding: 12 }}>Select a scene.</div>;
   return (
-    <div className="node-graph" ref={wrap} tabIndex={-1} onKeyDown={onGraphKey}>
+    <div className="node-graph" ref={wrap} tabIndex={-1} onKeyDown={onGraphKey} onMouseMove={(e) => (mouse.current = { x: e.clientX, y: e.clientY })} onMouseLeave={() => (mouse.current = null)}>
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}
       <div className="panel-bar">
         <button onClick={() => openLibrary({ title: 'Add a node to this scene', tabs: ['nodes', 'scenes', 'effects'], onPick: (id) => addAtCenter(id === 'preset:' ? 'type:shader' : id) })} title="Add a node: shaders, effects, Render 3D and 3D objects, other scenes, images and models">
@@ -364,9 +439,8 @@ function GraphInner() {
         </button>
         <button onClick={() => flow.fitView({ padding: 0.2, duration: 200 })}>Fit</button>
         <button className="graph-preview-toggle" aria-expanded={showPreview} onClick={() => setShowPreview(!showPreview)}>Preview</button>
-        <span className="hint" title={GRAPH_HINT}>
-          {GRAPH_HINT}
-        </span>
+        <span className="hint">Right-click or Tab to add · drag a wire to empty space for a matching node</span>
+        <ShortcutsButton title={GRAPH_HINT} />
       </div>
       <div className="flow-host">
         <ReactFlow
@@ -380,7 +454,19 @@ function GraphInner() {
           onReconnectEnd={onReconnectEnd}
           onEdgeContextMenu={cutEdge}
           onEdgeDoubleClick={cutEdge}
-          onPaneContextMenu={(e) => e.preventDefault()}
+          onPaneContextMenu={(e) => {
+            e.preventDefault();
+            openAdd({ x: e.clientX, y: e.clientY });
+          }}
+          onConnectStart={() => (newWire.current = true)}
+          onConnectEnd={(e, c) => {
+            const fresh = newWire.current;
+            newWire.current = false;
+            // a new wire let go over empty space: offer a node to plug into it
+            if (!fresh || c.isValid || c.toNode || !c.fromNode || !c.fromHandle?.id) return;
+            const pt = 'changedTouches' in e ? e.changedTouches[0] : e;
+            openAdd({ x: pt.clientX, y: pt.clientY }, { nodeId: c.fromNode.id, port: c.fromHandle.id, side: c.fromHandle.type });
+          }}
           onNodeContextMenu={(e) => e.preventDefault()}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}

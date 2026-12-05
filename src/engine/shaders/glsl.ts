@@ -321,3 +321,11 @@ export function parseInfoLog(log: string, lineMap: number[]): ShaderError[] {
   }
   return errs;
 }
+
+/** Errors as tooltip text: "line 12: 'foo' : undeclared identifier" (the first few). */
+export function errorSummary(errs: ShaderError[] | undefined, max = 4): string {
+  if (!errs?.length) return '';
+  const lines = errs.slice(0, max).map((e) => (e.line ? `line ${e.line}: ${e.message}` : e.message));
+  if (errs.length > max) lines.push(`…and ${errs.length - max} more (see the Shader panel)`);
+  return lines.join('\n');
+}

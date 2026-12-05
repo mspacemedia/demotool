@@ -3,7 +3,10 @@ import { inputEdges, nodeById, NODE_TYPES } from '../../engine/graph/graph';
 import { effectChain, outputNode, renderObjects } from '../../engine/graph/ops';
 import { openLibrary } from '../library/Library';
 import type { GraphNode, Scene } from '../../engine/project';
+import { errorSummary } from '../../engine/shaders/glsl';
 import { beginGesture, endGesture, useEditor } from '../store/store';
+import { toastUndo } from '../ui/toast';
+import { pressable } from '../ui/pressable';
 
 const ICON: Record<string, string> = {
   sceneRef: '⧉',
@@ -37,14 +40,15 @@ function label(n: GraphNode): string {
 
 function Row({ node, children }: { node: GraphNode; children?: React.ReactNode }) {
   const selected = useEditor((s) => s.selectedNodeId === node.id);
-  const errs = useEditor((s) => s.compileErrors[node.id]?.length ?? 0);
+  const errList = useEditor((s) => s.compileErrors[node.id]);
+  const errs = errList?.length ?? 0;
   const { selectNode } = useEditor.getState();
   return (
-    <li className={selected ? 'active' : ''} onClick={() => selectNode(node.id)}>
+    <li className={selected ? 'active' : ''} {...pressable(() => selectNode(node.id))} aria-current={selected || undefined}>
       <span className="icon">{ICON[node.type] ?? '•'}</span>
       <span className="name">{label(node)}</span>
       {errs > 0 && (
-        <span className="err" title="GLSL error">
+        <span className="err" title={errorSummary(errList)}>
           ✖
         </span>
       )}
@@ -57,7 +61,15 @@ function Row({ node, children }: { node: GraphNode; children?: React.ReactNode }
 
 function RemoveBtn({ id }: { id: string }) {
   return (
-    <button className="x" title="Remove" onClick={() => useEditor.getState().removeNode(id)}>
+    <button
+      className="x"
+      aria-label="Remove"
+      title="Remove (Ctrl+Z to undo)"
+      onClick={() => {
+        useEditor.getState().removeNode(id);
+        toastUndo('Removed the node');
+      }}
+    >
       ✕
     </button>
   );
@@ -126,7 +138,7 @@ export function Outliner() {
             {r3d.id !== source?.id && <Row node={r3d} />}
             {cam && <Row node={cam} />}
             {bg && (
-              <li className="muted small" onClick={() => st.selectNode(bg.id)}>
+              <li className="muted small" {...pressable(() => st.selectNode(bg.id))}>
                 <span className="icon">↳</span> background: {label(bg)}
               </li>
             )}
@@ -143,7 +155,7 @@ export function Outliner() {
                     <RemoveBtn id={n.id} />
                   </Row>
                   {src && (
-                    <li className={`nested ${selId === src.id ? 'active' : ''}`} onClick={() => st.selectNode(src.id)}>
+                    <li className={`nested ${selId === src.id ? 'active' : ''}`} {...pressable(() => st.selectNode(src.id))}>
                       <span className="icon">↳</span>
                       <span className="icon">{ICON[src.type] ?? '•'}</span>
                       <span className="name">{label(src)}</span>

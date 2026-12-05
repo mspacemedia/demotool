@@ -7,6 +7,7 @@ import { MUSIC_ACCEPT } from '../engine/tracker';
 import { beatAt } from '../engine/transport';
 import { formatTime, useTransport } from './hooks';
 import { FileMenu } from './FileMenu';
+import { HelpMenu } from './ShortcutsOverlay';
 import { saveState } from './io/persist';
 import { openStartScreen } from './start/startState';
 import { audioStatus, detectTempo, lastDetection, loadAudioFile, transport } from './runtime';
@@ -94,6 +95,7 @@ export function Toolbar() {
       <div className="group" data-tour="file">
         <FileMenu />
         <ViewMenu disabled={mode === 'vj'} />
+        <HelpMenu />
       </div>
       <ProjectTitle />
       <div className="group">

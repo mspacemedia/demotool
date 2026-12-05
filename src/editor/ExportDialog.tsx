@@ -6,6 +6,7 @@ import { exportHtml, usedAssets } from './export/html';
 import { renderVideo } from './export/video';
 import { formatTime } from './hooks';
 import { useEditor } from './store/store';
+import { Modal } from './ui/Modal';
 
 const SIZES: { label: string; w: number; h: number }[] = [
   { label: '1280 × 720 (720p)', w: 1280, h: 720 },
@@ -124,8 +125,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   const embed = usedAssets(project);
 
   return (
-    <div className="modal-back" onClick={() => !busy && onClose()}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={() => !busy && onClose()} closeOnBackdrop={!busy} closeOnEscape={!busy}>
         <div className="modal-head">
           <button className={tab === 'video' ? 'on' : ''} disabled={busy} onClick={() => setTab('video')}>
             🎞 Render video
@@ -137,7 +137,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             🖥 Windows .exe
           </button>
           <span className="spacer" />
-          <button className="x" disabled={busy} onClick={onClose}>
+          <button className="x" aria-label="Close" title="Close (Esc)" disabled={busy} onClick={onClose}>
             ✕
           </button>
         </div>
@@ -218,7 +218,6 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             {tab === 'video' ? 'Render video' : tab === 'exe' ? 'Export .exe' : 'Export HTML'}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

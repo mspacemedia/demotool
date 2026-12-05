@@ -8,6 +8,8 @@ import { useEditor } from '../store/store';
 import { openLibrary } from '../library/Library';
 import { NodeParams } from './Inspector';
 import { openShadertoyImport } from './ShadertoyImport';
+import { toastUndo } from '../ui/toast';
+import { pressable } from '../ui/pressable';
 
 export function Scenes() {
   const project = useEditor((s) => s.project);
@@ -70,7 +72,7 @@ export function Scenes() {
             const clips = project.timeline.clips.filter((c) => c.sceneId === s.id);
             const is3D = s.graph.nodes.some((n) => n.type === 'render3d');
             return (
-              <li key={s.id} className={active ? 'active' : ''} onClick={() => st.selectScene(s.id)}>
+              <li key={s.id} className={active ? 'active' : ''} {...pressable(() => st.selectScene(s.id))} aria-current={active || undefined}>
                 <div className="row">
                   <span className="kind" title={is3D ? '3D scene' : 'Shader scene'}>
                     {is3D ? '◆' : '◐'}
@@ -110,7 +112,7 @@ export function Scenes() {
                       ⧉
                     </button>
                     {project.scenes.length > 1 && (
-                      <button className="danger" title="Delete scene and its clips (Ctrl+Z to undo)" onClick={() => st.deleteScene(s.id)}>
+                      <button className="danger" aria-label={`Delete scene ${s.name}`} title="Delete scene and its clips (Ctrl+Z to undo)" onClick={() => (st.deleteScene(s.id), toastUndo(`Deleted scene "${s.name}"`))}>
                         ✕
                       </button>
                     )}

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { NODE_TYPES } from '../../engine/graph/graph';
 import { nodeClipboard, useEditor } from '../store/store';
+import { Modal } from '../ui/Modal';
 
 export function PasteDialog({ onClose }: { onClose: () => void }) {
   const project = useEditor((s) => s.project);
@@ -27,8 +28,8 @@ export function PasteDialog({ onClose }: { onClose: () => void }) {
     onClose();
   };
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal paste-modal" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Enter' && picked.size && paste()}>
+    <Modal className="paste-modal" onClose={onClose}>
+      <div onKeyDown={(e) => e.key === 'Enter' && picked.size && paste()}>
         <h3>
           Paste {clip.nodes.length > 1 ? `${clip.nodes.length} nodes` : 'node'}
           <span className="muted small"> · {names} (from {from})</span>
@@ -73,6 +74,6 @@ export function PasteDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

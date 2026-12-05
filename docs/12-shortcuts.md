@@ -1,5 +1,7 @@
 # 12. Keyboard shortcuts
 
+Press **?** or **F1** (or Help ▸ Keyboard shortcuts) for this list inside the editor, with a search box.
+
 ## Everywhere (Create mode)
 | Keys | Action |
 |---|---|
@@ -8,6 +10,10 @@
 | `[` / `]` | Previous / next keyframe on the selected node or scene. With Curves focused, jump within the displayed curves. |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z / Ctrl+Y | Redo |
+| Ctrl+S | Save to the project file (the first time, asks where) |
+| Ctrl+Shift+S | Save as… |
+| Ctrl+O | Open a project file |
+| ? / F1 | Shortcuts list |
 
 On a Mac, use ⌘ instead of Ctrl.
 
@@ -20,6 +26,8 @@ On a Mac, use ⌘ instead of Ctrl.
 ## Graph
 | Keys / mouse | Action |
 |---|---|
+| Right-click empty space / Tab | Add a node at the mouse |
+| Drag a wire to empty space | Add a node that fits, already wired |
 | Ctrl+C | Copy selected node(s) |
 | Ctrl+V | Paste… (choose scenes, linked or copy) |
 | Shift-drag / Ctrl-click | Select several |

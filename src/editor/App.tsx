@@ -28,6 +28,7 @@ import { Toasts } from './ui/toast';
 import { StartScreenHost } from './start/StartScreen';
 import { openStartScreen, showAtStartup } from './start/startState';
 import { TourHost } from './tour/Tour';
+import { openShortcuts, ShortcutsHost } from './ShortcutsOverlay';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   viewport: () => <Viewport />,
@@ -73,8 +74,8 @@ export function App() {
         else st.undo();
         return;
       }
-      // file shortcuts work everywhere, the code editor included
-      if (mod && !e.altKey && (e.code === 'KeyS' || e.code === 'KeyO')) {
+      // file shortcuts work everywhere; in the code editor plain Ctrl+S stays "recompile now"
+      if (mod && !e.altKey && (e.code === 'KeyS' || e.code === 'KeyO') && !(e.code === 'KeyS' && !e.shiftKey && el.closest('.cm-editor'))) {
         e.preventDefault();
         if (e.code === 'KeyO') void openProjectDialog();
         else if (e.shiftKey) void saveProjectAs();
@@ -82,6 +83,11 @@ export function App() {
         return;
       }
       if (el.closest('.cm-editor')) return;
+      if ((e.key === 'F1' || (e.key === '?' && !mod)) && !isTextEntry(el) && !el.closest('[role="dialog"]')) {
+        e.preventDefault();
+        openShortcuts();
+        return;
+      }
       const step = keyframeDirection(e);
       if (step && useVJ.getState().mode === 'create' && !e.defaultPrevented
         && !el.closest('input, textarea, select, [contenteditable], [role="dialog"]')
@@ -120,6 +126,7 @@ export function App() {
       <DialogHost />
       <StartScreenHost />
       <TourHost />
+      <ShortcutsHost />
       <Toasts />
     </div>
   );

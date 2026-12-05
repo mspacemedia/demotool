@@ -29,11 +29,42 @@ export function onLayoutChange(fn: () => void): () => void {
   return () => void listeners.delete(fn);
 }
 
+/** The arrangement is remembered between visits (bump the version when panels change, to start fresh). */
+const LAYOUT_KEY = 'demotool:layout:v1';
+let saveTimer = 0;
+
+function restore(a: DockviewApi): boolean {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (!raw) return false;
+    a.fromJSON(JSON.parse(raw));
+    // a layout from a build with other panels: keep what is known, drop the rest
+    for (const p of [...a.panels]) if (!PANELS.some((d) => d.id === p.id)) a.removePanel(p);
+    return a.panels.length > 0;
+  } catch (err) {
+    console.warn('Saved panel layout could not be restored; using the default', err);
+    a.clear();
+    return false;
+  }
+}
+
+function persist(a: DockviewApi): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(a.toJSON()));
+    } catch {
+      // storage full or unavailable: the layout just isn't remembered
+    }
+  }, 500);
+}
+
 export function setDockApi(a: DockviewApi): void {
   api = a;
   a.onDidAddPanel(notify);
   a.onDidRemovePanel(notify);
-  buildDefault(a);
+  if (!restore(a)) buildDefault(a);
+  a.onDidLayoutChange(() => persist(a));
 }
 
 export function isOpen(id: string): boolean {

@@ -6,6 +6,7 @@ import { addAudioToTimeline, canvas, engine, onTime, stats } from '../runtime';
 import { beginGesture, endGesture, useEditor } from '../store/store';
 import { ViewController, type ViewUi } from '../viewport/ViewController';
 import { useVJ } from '../vj/vjStore';
+import { ShortcutsButton } from '../ShortcutsOverlay';
 
 const HELP = `3D view (Blender-style; hover the view for keys)
 Middle drag: orbit · Shift+middle: pan · Ctrl+middle / wheel: zoom
@@ -205,9 +206,9 @@ export function Viewport() {
           }}>
             + Add
           </button>
-          <span className="vp-help" title={HELP}>
-            ?
-          </span>
+          <ShortcutsButton className="vp-help" label="?" title={`${HELP}
+
+Click for every shortcut (? or F1).`} />
           {!vu.has3D && <span className="muted small">no 3D in this scene: + Add puts a Render 3D in</span>}
         </div>
       )}

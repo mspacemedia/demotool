@@ -9,7 +9,11 @@ From left to right:
 | Control | Use |
 |---|---|
 | **Create \| VJ** | Switches between building a production (Create) and playing scenes live ([VJ mode](10-vj-mode.md)) |
-| **New / Open / Save** | New project; open a `.demo.zip` or project `.json`; download the project and its assets as `.demo.zip` |
+| **Logo** | Back to the [start screen](01-getting-started.md) |
+| **File ▾** | Home, New project, Open file… (Ctrl+O), Projects… (your project library), Save (Ctrl+S), Save as… (Ctrl+Shift+S), Download .demo.zip. See [Saving](11-saving-and-exporting.md). |
+| **View ▾** | Show, hide and reset panels. The panel layout is remembered between visits. |
+| **Help ▾** | Take the tour, Keyboard shortcuts (? or F1), the user manual, the start screen |
+| **Project title** | Click to rename. A • means changes not yet written to the project file; "Saved" means the browser library copy is up to date. |
 | **↶ ↷** | Undo / redo |
 | **⏮ ▶** | Go to start (Home); play / pause (Space) |
 | **bar.beat** | Current position in bars and beats |
@@ -73,7 +77,11 @@ Every param row has:
 | ∿ | Add or edit a music [modulator](08-animation.md#modulators). |
 | ↺ | Reset to default (removes keys and modulators too). |
 
-Clicking the name of an animated param opens its curve in the Curves panel.
+Clicking the name of an animated param opens its curve in the Curves panel. With the keyboard, Tab to the name and press Enter.
+
+- **ⓘ** next to a name shows what the control does: hover it, or Tab to it.
+- **Search**: nodes with many controls have a search box at the top. It matches names, section titles and descriptions, and opens the sections it finds.
+- **Colours** have a picker and a text field. Type `#ff8800`, `f80` or `1, 0.5, 0`. Values above 1 are brighter than white and glow with Bloom.
 
 Vector params (position, rotation, scale, colours) show one field per axis. Drag the **X / Y / Z** letter left and right to scrub the value. Long node panels are split into collapsible sections.
 
@@ -81,6 +89,12 @@ Vector params (position, rotation, scale, colours) show one field per axis. Drag
 - **Ctrl+Z** undoes and **Ctrl+Shift+Z** (or Ctrl+Y) redoes, in every panel.
 - A whole drag is one step, and repeated typing in one field is merged into one step.
 - The code editor has its own text undo while it's focused.
+
+## Notifications
+Results and errors show briefly in the bottom corner: saved, opened, exported, or what went wrong. Deleting a scene, a node or an asset shows **Undo** there too (Ctrl+Z works as well).
+
+## Graph quick-add
+Right-click empty space in the Graph, or press Tab while it has focus, to add a node where the mouse is. Drag a wire from a port and let go over empty space: the library opens with the nodes that fit, and the new node arrives already wired.
 
 ## Pointer and keyboard focus
 Shortcuts apply to the panel under focus: click in the Graph before pressing Ctrl+C, or hover the Viewport before pressing G/R/S. Space always plays and pauses, except while you're typing in a text field.

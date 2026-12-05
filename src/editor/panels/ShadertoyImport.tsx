@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { buildShadertoyScene, parseShadertoy, shaderIdFrom, textureSources, type ImportChannel, type ImportPlan } from '../../engine/shadertoyImport';
 import { putAsset } from '../io/assets';
 import { useEditor } from '../store/store';
+import { Modal } from '../ui/Modal';
 
 // opened from anywhere (Scenes panel, a JSON paste in the Shader panel)
 const listeners = new Set<(text: string) => void>();
@@ -119,8 +120,7 @@ function ShadertoyImportDialog({ initial, onClose }: { initial: string; onClose:
 
   const plan = parsed.plan;
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal st-import" onClick={(e) => e.stopPropagation()}>
+    <Modal className="st-import" onClose={onClose}>
         <h3>Import from Shadertoy</h3>
         {done ? (
           <>
@@ -201,7 +201,6 @@ function ShadertoyImportDialog({ initial, onClose }: { initial: string; onClose:
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

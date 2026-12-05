@@ -66,3 +66,8 @@ export function Toasts() {
     </div>
   );
 }
+
+/** "Deleted X · Undo": after an action the project history can take back. */
+export function toastUndo(message: string): void {
+  toast(message, { action: { label: 'Undo', run: () => void import('../store/store').then((m) => m.useEditor.getState().undo()) } });
+}

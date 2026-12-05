@@ -8,6 +8,7 @@ import { assetPeaks, audioBuffers, hitData, onTime, peaks, transport } from '../
 import { scopeTimeOffset } from '../keyTime';
 import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useView, zoomAt } from '../store/view';
+import { ShortcutsButton } from '../ShortcutsOverlay';
 
 const RULER = 20;
 const WAVE = 44;
@@ -633,7 +634,7 @@ export function Timeline() {
       <HitsBar />
       <canvas className="timeline" ref={ref} tabIndex={0} />
       <div className="timeline-help">
-        Drag clips to move or resize · double-click an empty lane to add a clip · Shift = no snap · Ctrl+wheel zoom · wheel / Alt+drag scroll
+        Drag clips to move or resize · double-click an empty lane to add a clip <ShortcutsButton title="Shift = no snap · Ctrl+wheel zoom · wheel / Alt+drag scroll. Click for every shortcut (? or F1)." />
       </div>
     </div>
   );

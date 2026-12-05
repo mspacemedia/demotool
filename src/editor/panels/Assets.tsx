@@ -3,6 +3,7 @@ import type { AssetRef } from '../../engine/project';
 import { formatBytes, putAsset } from '../io/assets';
 import { addAudioToTimeline } from '../runtime';
 import { useEditor } from '../store/store';
+import { toastUndo } from '../ui/toast';
 
 const ICON: Record<AssetRef['kind'], string> = { audio: '♫', model: '⬢', image: '▣', font: 'A', other: '•' };
 
@@ -22,7 +23,10 @@ export function Assets() {
   };
 
   // the bytes stay in IndexedDB so undo can bring the asset back; New Project clears them
-  const remove = (a: AssetRef) => useEditor.getState().removeAsset(a.id);
+  const remove = (a: AssetRef) => {
+    useEditor.getState().removeAsset(a.id);
+    toastUndo(`Removed ${a.name}`);
+  };
 
   return (
     <div
@@ -60,7 +64,7 @@ export function Assets() {
                 </button>
               </>
             )}
-            <button className="x" title="Remove from project" onClick={() => remove(a)}>
+            <button className="x" aria-label={`Remove ${a.name}`} title="Remove from project" onClick={() => remove(a)}>
               ✕
             </button>
           </li>

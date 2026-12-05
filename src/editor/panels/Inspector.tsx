@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useState } from 'react';
 import { BUILTIN_FONTS, DEFAULT_FONT } from '../../engine/render/text';
 import { TrackerFilter } from './TrackerFilter';
 import type { AudioClip } from '../../engine/audioMix';
@@ -16,6 +16,7 @@ import { assetLoader, engine } from '../runtime';
 import { curveGroups, ToneCurveWidget } from './ToneCurveWidget';
 import { SignalPanel } from './SignalPanel';
 import { ParameterTransfer, paramLabel } from './ParameterTransfer';
+import { parseColour } from '../ui/colour';
 
 type KeyState = 'none' | 'automated' | 'keyed';
 
@@ -87,7 +88,26 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
   const gesture = { onPointerDown: beginGesture, onPointerUp: endGesture, onPointerCancel: endGesture };
   let control: React.ReactNode;
   if (spec.color) {
-    control = <input type="color" value={toHex(value)} onChange={(e) => commit([...fromHex(e.target.value), ...value.slice(3)])} />;
+    const hex = toHex(value);
+    const hdr = value.slice(0, 3).some((v) => v > 1);
+    control = (
+      <span className="colour-control">
+        <input type="color" aria-label={`${paramLabel(spec)} colour`} value={hex} onChange={(e) => commit([...fromHex(e.target.value), ...value.slice(3)])} />
+        <input
+          key={hex}
+          className="hex"
+          aria-label={`${paramLabel(spec)} hex`}
+          defaultValue={hdr ? value.slice(0, 3).map((v) => Number(v.toFixed(2))).join(', ') : hex}
+          title={hdr ? 'Brighter than white (glows with Bloom): type r, g, b values or a #hex colour' : 'Hex colour, or r, g, b values (above 1 glows with Bloom)'}
+          spellCheck={false}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          onBlur={(e) => {
+            const next = parseColour(e.target.value);
+            if (next && next.some((v, i) => Math.abs(v - value[i]) > 1e-4)) commit([...next, ...value.slice(3)]);
+          }}
+        />
+      </span>
+    );
   } else if (spec.toggle) {
     control = <input type="checkbox" checked={value[0] >= 0.5} onChange={(e) => set(0, e.target.checked ? 1 : 0)} />;
   } else if (spec.options) {
@@ -151,7 +171,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
   }
   return (
     <>
-      <div className={`param ${spec.size > 1 && !spec.color ? 'param-vec' : ''} ${override ? 'live-tweaked' : ''}`} title={spec.tooltip} data-param={spec.name}>
+      <div className={`param ${spec.size > 1 && !spec.color ? 'param-vec' : ''} ${override ? 'live-tweaked' : ''}`} data-param={spec.name}>
         {liveEdit ? (
           <span className="live-dot" title={override ? 'Live tweak (not saved to the scene)' : 'Scene value'}>
             {override ? '●' : '·'}
@@ -165,9 +185,30 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
           {ks === 'keyed' ? '◆' : ks === 'automated' ? '◈' : '◇'}
         </button>
         )}
-        <label onClick={() => ks !== 'none' && selectCurve(paramPath(scope, node.id, spec.name, 0))} className={ks !== 'none' ? 'animated' : ''}>
+        <label
+          onClick={() => ks !== 'none' && selectCurve(paramPath(scope, node.id, spec.name, 0))}
+          className={ks !== 'none' ? 'animated' : ''}
+          {...(ks !== 'none'
+            ? {
+                role: 'button',
+                tabIndex: 0,
+                'aria-label': `${paramLabel(spec)}: show its curve`,
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectCurve(paramPath(scope, node.id, spec.name, 0));
+                  }
+                },
+              }
+            : {})}
+        >
           <span className="pname">{paramLabel(spec)}</span>
           {spec.unit && <span className="unit">{spec.unit}</span>}
+          {spec.tooltip && (
+            <span className="pinfo" tabIndex={0} role="note" aria-label={spec.tooltip} data-tip={spec.tooltip} onClick={(e) => e.stopPropagation()}>
+              i
+            </span>
+          )}
           <button
             className={`resetbtn ${changed ? 'on' : ''}`}
             disabled={!changed}
@@ -556,9 +597,10 @@ function loadCollapsed(): Set<string> {
   }
 }
 /** A collapsible section; open / closed is remembered per node type + title. */
-function ParamGroup({ title, nodeType, children }: { title: string; nodeType: string; children: React.ReactNode }) {
+function ParamGroup({ title, nodeType, forceOpen, children }: { title: string; nodeType: string; forceOpen?: boolean; children: React.ReactNode }) {
   const id = `${nodeType}:${title}`;
-  const [closed, setClosed] = useState(() => loadCollapsed().has(id));
+  const [stored, setClosed] = useState(() => loadCollapsed().has(id));
+  const closed = stored && !forceOpen;
   if (!title) return <div className="pgroup">{children}</div>;
   const toggle = () => {
     const all = loadCollapsed();
@@ -573,9 +615,11 @@ function ParamGroup({ title, nodeType, children }: { title: string; nodeType: st
   };
   return (
     <div className={`pgroup ${closed ? 'closed' : ''}`}>
-      <h4 className="pgroup-head" onClick={toggle}>
-        <span className="chev">{closed ? '▸' : '▾'}</span>
-        {title}
+      <h4 className="pgroup-head">
+        <button className="pgroup-toggle" aria-expanded={!closed} onClick={toggle}>
+          <span className="chev">{closed ? '▸' : '▾'}</span>
+          {title}
+        </button>
       </h4>
       {!closed && children}
     </div>
@@ -585,7 +629,24 @@ function ParamGroup({ title, nodeType, children }: { title: string; nodeType: st
 export function NodeParams({ project, scope, node }: { project: Project; scope: string; node: GraphNode }) {
   const liveEdit = useContext(LiveEditContext);
   const t = useTime(10);
-  const specs = paramSpecs(node);
+  const allSpecs = paramSpecs(node);
+  // search box for nodes with many controls: matches names, sections and tooltips
+  const [filter, setFilter] = useState('');
+  useEffect(() => setFilter(''), [node.id]);
+  const q = filter.trim().toLowerCase();
+  let specs = allSpecs;
+  if (q) {
+    // keep each match under its own section heading (the heading sits on the section's first control)
+    let section = '';
+    let shown = '';
+    specs = [];
+    for (const sp of allSpecs) {
+      if (sp.header) section = sp.header;
+      if (![paramLabel(sp), sp.name, section, sp.tooltip ?? ''].some((x) => x.toLowerCase().includes(q))) continue;
+      specs.push(section !== shown ? { ...sp, header: section } : { ...sp, header: undefined });
+      shown = section;
+    }
+  }
   const selectedClipId = useEditor((s) => s.selectedClipId);
   const resolved = resolveParams(project, scope, node, t - scopeTimeOffset(project, scope, t, selectedClipId));
   const heading = (
@@ -618,8 +679,12 @@ export function NodeParams({ project, scope, node }: { project: Project; scope: 
           <code>uniform float speed;</code>
         </p>
       )}
+      {allSpecs.length > 8 && (
+        <input className="param-search" type="search" placeholder={`Search ${allSpecs.length} controls…`} aria-label="Search controls" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      )}
+      {q && !specs.length && <p className="muted small">No control matches “{filter}”.</p>}
       {groupSpecs(specs).map((g, i) => (
-        <ParamGroup key={g.title || `_${i}`} title={g.title} nodeType={node.type}>
+        <ParamGroup key={g.title || `_${i}`} title={g.title} nodeType={node.type} forceOpen={!!q}>
           {withCurveRuns(g.specs).map((item) =>
             Array.isArray(item) ? (
               <CurveRun key={item[0].name} scope={scope} node={node} specs={item} resolved={resolved} />
@@ -815,7 +880,8 @@ function SplinePoints({ node }: { node: GraphNode }) {
     <div className="form">
       <label title="Control points of the spline. Adding one puts it after the last; edit them under Points below">Points</label>
       <span>
-        <button onClick={() => set(n - 1)} disabled={n <= 2}>−</button> {n} <button onClick={() => set(n + 1)} disabled={n >= 32}>+</button>
+        <button aria-label="Remove the last point" title="Remove the last point" onClick={() => set(n - 1)} disabled={n <= 2}>−</button> {n}{' '}
+        <button aria-label="Add a point" title="Add a point after the last" onClick={() => set(n + 1)} disabled={n >= 32}>+</button>
       </span>
     </div>
   );
