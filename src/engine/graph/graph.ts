@@ -77,6 +77,21 @@ const mirrorParam = (header?: string): ParamSpec =>
     tooltip:
       'Reflect the rest of the scene. Roughness blurs the reflection; metal tints it with its colour, other surfaces reflect more at glancing angles. Flat objects only (a Plane, or the flattest side of the object). Costs one extra render of the scene',
   });
+/** Shading models for 3D objects (index stored in the 'shading' param). */
+export const SHADINGS = ['Lit (PBR)', 'Flat colour (unlit)', 'Faceted (flat-shaded)', 'Toon / cel', 'Normals'];
+/** How the surface is lit: PBR, flat unlit colour, facets, toon bands or normals, plus a rim light and opacity. */
+const shading = (): ParamSpec[] => [
+  param('shading', 'int', 0, {
+    options: SHADINGS,
+    header: 'Shading',
+    tooltip: 'Lit: real lights and reflections. Flat colour: the colour you pick, no lighting (exactly that colour when the Render 3D tone mapping is None). Faceted: lit, with every face flat. Toon: light in hard bands, like a cartoon. Normals: the surface direction as colours',
+  }),
+  param('toonSteps', 'int', 3, { min: 2, max: 8, step: 1, label: 'toon bands', tooltip: 'Toon: how many brightness bands' }),
+  param('rimColor', 'vec3', [1, 1, 1], { color: true, label: 'rim colour', tooltip: 'Light along the outline of the object (Fresnel), in any shading' }),
+  param('rimAmount', 'float', 0, { min: 0, max: 4, label: 'rim light', tooltip: '0 = off. Above 1 glows with a Bloom effect' }),
+  param('rimPower', 'float', 3, { min: 0.5, max: 8, label: 'rim width', tooltip: 'Lower = wider rim, higher = a thin edge' }),
+  param('opacity', 'float', 1, { min: 0, max: 1, tooltip: 'Below 1 the object is see-through' }),
+];
 /** Mapping of the "image" input onto a 3D object's surface. */
 const imageMap = (): ParamSpec[] => [
   param('mapMode', 'int', 1, { options: MAP_MODES, header: 'Image map', label: 'mapping', tooltip: 'How the image wired into the "image" port lands on the surface' }),
@@ -351,6 +366,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       ...subdivision(),
       deformSpace(),
       mirrorParam('Material'),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -380,6 +396,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -415,6 +432,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [1, 0.3, 0.8], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -486,6 +504,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -512,6 +531,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -551,6 +571,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -582,6 +603,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 2, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -603,6 +625,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -633,6 +656,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),
@@ -660,6 +684,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('roughness', 'float', 0.4, { min: 0, max: 1 }),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       matte(),
       ...physics(),
     ],
@@ -693,6 +718,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       mirrorParam(),
       param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
       param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
       ...renderStyle(),
       matte(),
       ...imageMap(),

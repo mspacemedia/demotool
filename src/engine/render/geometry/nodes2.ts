@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import type { ParamValues } from '../../project';
 import { hash01 } from '../array';
-import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
+import { applyShading, applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
 import { isSurfaceMesh } from '../outline';
 import { fracturePieces, fractureSurface, voronoiCells } from './fracture';
@@ -297,6 +297,7 @@ export class FractureRuntime implements ObjectRuntime {
     this.inner.emissive.fromArray(v3(p, 'innerColor', [0.9, 0.5, 0.2]));
     this.inner.emissiveIntensity = f1(p, 'innerGlow', 0);
     this.inner.roughness = 0.8;
+    applyShading(this.inner, p);
     this.inner.side = this.outer.side = THREE.FrontSide;
     // closed-form break-up (physics bodies take over their own pieces)
     const explode = f1(p, 'explode', 0);

@@ -132,6 +132,35 @@ if (uImgOn > 0.5) {
   dtImgMix = uImgAmount * uImgGlow;                                   // glow: replaces the shading at the end
 }
 `;
+// Shading models (the 'shading' param): applied to the lit result of standard materials only, so lines and fills
+// keep their own colour. Branches on uniforms, so animating the mode never recompiles.
+const SHADING_PARS = `
+uniform int uShade;
+uniform float uToonSteps;
+uniform vec4 uRim;
+uniform float uRimPow;
+// flat colour: the picked colour is display (sRGB) encoded, lighting is linear, so decode it to come out exactly as picked
+vec3 dtSrgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+`;
+const SHADING_OUTPUT = `
+#ifdef STANDARD
+{
+  if (uShade == 1) outgoingLight = diffuseColor.rgb + totalEmissiveRadiance;           // flat colour, unlit
+  else if (uShade == 3) {
+    // toon: light level relative to the base colour, rounded into bands
+    float dtBase = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    float dtL = dot(outgoingLight - totalEmissiveRadiance, vec3(0.2126, 0.7152, 0.0722)) / dtBase;
+    float dtN = max(uToonSteps, 2.0);
+    float dtQ = clamp(floor(dtL * (dtN - 1.0) + 0.5) / (dtN - 1.0), 0.0, 1.5);
+    outgoingLight = diffuseColor.rgb * max(dtQ, 0.12) + totalEmissiveRadiance;
+  } else if (uShade == 4) outgoingLight = pow(normalize(normal) * 0.5 + 0.5, vec3(2.2)); // view-space normal
+  if (uRim.w > 0.0) {
+    float dtF = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+    outgoingLight += uRim.rgb * uRim.w * pow(dtF, uRimPow);
+  }
+}
+#endif
+`;
 const IMAGE_MAP_OUTPUT = `outgoingLight = mix(outgoingLight, dtImgColor, dtImgMix);
 if (uMirror > 0.0 && vDtMirror.w > 0.0) {
   // planar mirror: the scene rendered from the mirrored camera (render/mirror.ts), blurred via its mips by roughness.
@@ -194,6 +223,11 @@ export class DeformProgram {
     uMirror: { value: 0 },
     uMirrorTex: { value: null },
     uMirrorMat: { value: new THREE.Matrix4() },
+    // shading model, toon bands, rim light (colour x amount) and its falloff
+    uShade: { value: 0 },
+    uToonSteps: { value: 3 },
+    uRim: { value: new THREE.Vector4(1, 1, 1, 0) },
+    uRimPow: { value: 3 },
   };
   /** the mirrored render of this node's mirror (engine.renderMirrors) */
   mirrorTarget: THREE.WebGLRenderTarget | null = null;
@@ -219,6 +253,17 @@ export class DeformProgram {
     u.uImgRefract.value = g('mapRefract', [0.08])[0];
     (u.uViewSize.value as THREE.Vector2).set(viewSize[0], viewSize[1]);
   }
+  /** Bind the shading params (Shading header) for this frame. */
+  setShading(p: Record<string, number[] | undefined>): void {
+    const u = this.uniforms;
+    const g0 = (k: string, d: number) => p[k]?.[0] ?? d;
+    u.uShade.value = Math.round(g0('shading', 0));
+    u.uToonSteps.value = Math.round(g0('toonSteps', 3));
+    const rc = p.rimColor ?? [1, 1, 1];
+    (u.uRim.value as THREE.Vector4).set(rc[0], rc[1], rc[2], Math.max(0, g0('rimAmount', 0)));
+    u.uRimPow.value = Math.max(0.1, g0('rimPower', 3));
+  }
+
   lastResult: CompileResult = { ok: true, errors: [] };
   private materials = new Set<THREE.Material>();
 
@@ -263,10 +308,16 @@ vDtMirror = uMirrorMat * modelMatrix * vec4(transformed, 1.0);`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
 ${IMAGE_MAP_PARS}
+${SHADING_PARS}
 ${MIRROR_PARS_FRAGMENT}`)
+        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
+#ifdef STANDARD
+if (uShade == 1) diffuseColor.rgb = dtSrgbToLinear(clamp(diffuse, 0.0, 1.0));
+#endif`)
         .replace('#include <emissivemap_fragment>', `${IMAGE_MAP_FRAGMENT}
 #include <emissivemap_fragment>`)
-        .replace('#include <opaque_fragment>', `${IMAGE_MAP_OUTPUT}
+        .replace('#include <opaque_fragment>', `${SHADING_OUTPUT}
+${IMAGE_MAP_OUTPUT}
 #include <opaque_fragment>`);
       this.injectVertex(shader);
     };

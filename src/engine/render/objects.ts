@@ -65,7 +65,31 @@ export function applyStandardMaterial(m: THREE.MeshStandardMaterial, p: ParamVal
   m.emissive.fromArray(v3(p, 'emissive', [0, 0, 0]));
   m.emissiveIntensity = f1(p, 'emissiveIntensity', 0);
   applyStyleToShaded(m, p);
+  applyShading(m, p);
   m.side = sideOf(p, THREE.FrontSide);
+}
+
+/**
+ * Material flags of the Shading params (the colour work happens in the deform patch, DeformProgram.setShading):
+ * faceted = flat normals, opacity < 1 blends.
+ * A model's own transparency is kept in userData.authoredOpacity / authoredTransparent and multiplied in.
+ */
+export function applyShading(m: THREE.Material, p: ParamValues) {
+  const shading = Math.round(f1(p, 'shading', 0));
+  const flat = shading === 2;
+  if ('flatShading' in m && (m as THREE.MeshStandardMaterial).flatShading !== flat) {
+    (m as THREE.MeshStandardMaterial).flatShading = flat;
+    m.needsUpdate = true;
+  }
+  const ud = m.userData as { authoredOpacity?: number; authoredTransparent?: boolean };
+  const opacity = Math.max(0, Math.min(1, f1(p, 'opacity', 1))) * (ud.authoredOpacity ?? 1);
+  const transparent = opacity < 1 || !!ud.authoredTransparent;
+  if (m.transparent !== transparent) {
+    m.transparent = transparent;
+    m.depthWrite = !transparent || !!ud.authoredTransparent;
+    m.needsUpdate = true;
+  }
+  m.opacity = opacity;
 }
 
 // ---------- render style: shaded / wireframe / old-school vector outlines ----------
@@ -421,6 +445,11 @@ export class ModelRuntime implements ObjectRuntime {
     }
     for (const m of this.materials) {
       applyStyleToShaded(m, p);
+      if (m.userData.authoredOpacity === undefined) {
+        m.userData.authoredOpacity = m.opacity;
+        m.userData.authoredTransparent = m.transparent;
+      }
+      applyShading(m, p);
       m.side = sideOf(p, (m.userData.authoredSide as THREE.Side | undefined) ?? THREE.FrontSide, 3);
     }
     this.kit.update(p);

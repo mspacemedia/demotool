@@ -974,6 +974,7 @@ export class Engine {
       updateDeformUniforms(rt.deform, ctx, params);
       // image input: another node's output mapped onto the surface (a loop back to this Render 3D = previous frame)
       rt.deform.setImage(this.inputImage(scene, node.id, 'image', ctx), params, [this.width, this.height], ctx.local);
+      rt.deform.setShading(params);
     }
     rt.update(params, ctx, node.data);
     rt.deform?.setRoot(rt.object);
