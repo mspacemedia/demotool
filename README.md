@@ -374,7 +374,7 @@ Switch **Create | VJ** in the toolbar. Your scenes become live channels that pla
 6. Templates and polish.
 
 ## Showcase demo
-*Slide'n'Drive* (`public/demo/`) is a classic 2000s-style demo built entirely with demotool. It opens automatically on a first visit; add `?demo` to the URL to open it again, or `?nodemo` to start empty. Its source is the project file `public/demo/slidendrive.demo.zip`, edited in the editor like any production. `npm run build:demo` (with `npm run dev` running) re-exports the standalone player from it; to publish a new edit, Save it and run `node scripts/build-demo.mjs your-edit.demo.zip`. The first version was built entirely in code: `scripts/build-demo-in-code.mjs` builds that original through the editor's own actions (into `demo-in-code/`). Read it to see how a production is put together in code.
+*Slide'n'Drive* (`public/demo/`) is a classic 2000s-style demo built entirely with demotool. Open it from the start screen, or add `?demo` to the URL (`?nodemo` starts empty). Its source is the project file `public/demo/slidendrive.demo.zip`, edited in the editor like any production. `npm run build:demo` (with `npm run dev` running) re-exports the standalone player from it; to publish a new edit, Save it and run `node scripts/build-demo.mjs your-edit.demo.zip`. The first version was built entirely in code: `scripts/build-demo-in-code.mjs` builds that original through the editor's own actions (into `demo-in-code/`). Read it to see how a production is put together in code.
 
 ## License
 Copyright © 2026 Mark Muller.

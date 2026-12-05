@@ -1,5 +1,6 @@
 // Scene management: the production's scenes (add, rename, duplicate, reorder, delete, put on the timeline),
 // the master nodes, and production settings. Selecting a scene shows it in the Graph and Outliner.
+import { useState } from 'react';
 import { MASTER_SCOPE } from '../../engine/project';
 import { snapToBeat } from '../../engine/transport';
 import { transport } from '../runtime';
@@ -14,6 +15,9 @@ export function Scenes() {
   const nodeId = useEditor((s) => s.selectedNodeId);
   const st = useEditor.getState();
   const masterSelected = project.master.some((n) => n.id === nodeId);
+  // the project's notes (starters explain what to try) as a card on top, until hidden
+  const notes = project.meta.notes?.trim() ?? '';
+  const [hiddenNotes, setHiddenNotes] = useState<string | null>(null);
   const placeAtPlayhead = (id: string) => {
     const p = useEditor.getState().project;
     useEditor.getState().placeClip(id, Math.max(0, snapToBeat(transport.time(), p.bpm, p.beatOffset)));
@@ -21,6 +25,17 @@ export function Scenes() {
 
   return (
     <div className="inspector scenes-panel">
+      {notes && hiddenNotes !== notes && (
+        <div className="notes-card">
+          <div className="notes-head">
+            <b>Notes</b>
+            <button className="icon-btn" aria-label="Hide the notes" title="Hide (edit them under Production)" onClick={() => setHiddenNotes(notes)}>
+              ✕
+            </button>
+          </div>
+          <p>{notes}</p>
+        </div>
+      )}
       <section>
         <h3>
           Scenes
@@ -138,6 +153,8 @@ export function Scenes() {
           <input value={project.meta.title} onChange={(e) => st.setMeta({ title: e.target.value })} />
           <label>Author</label>
           <input value={project.meta.author} onChange={(e) => st.setMeta({ author: e.target.value })} />
+          <label>Notes</label>
+          <textarea rows={3} placeholder="Ideas, credits, to-dos…" value={project.meta.notes ?? ''} onChange={(e) => st.setMeta({ notes: e.target.value })} />
           <label>Length</label>
           <span>
             <input type="number" min={1} step={1} value={Number(project.duration.toFixed(2))} onChange={(e) => st.setDuration(Number(e.target.value))} /> s

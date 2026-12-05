@@ -1,10 +1,20 @@
 # 11. Saving and exporting
 
 ## Saving
-- **Autosave:** the project and all its assets (music, images, fonts, models) are saved continuously in your browser's storage (IndexedDB). Reload the page or reopen the browser and everything is back.
-- **Save** (toolbar): downloads a `.demo.zip` containing `project.json` and an `assets/` folder. Use it for backups, moving between computers and sharing projects.
-- **Open:** loads a `.demo.zip`, or a bare project `.json`.
-- **New:** starts an empty project. Save first if you want to keep the current one.
+**Projects are kept in your browser automatically.** Every project you open or make is stored, with its assets (music, images, fonts, models), in the browser's storage (IndexedDB) and saved a moment after each change. The toolbar shows the project's name (click it to rename) and *Saved* / *Saving…*.
+
+The **File** menu:
+- **Home…:** the [start screen](01-getting-started.md#the-start-screen).
+- **New project:** starts a blank project. The one you were working on stays in Projects.
+- **Open file… (Ctrl+O):** opens a `.demo.zip`, or a bare project `.json`. It becomes a project in the library.
+- **Projects…:** every project in this browser, newest first, with a picture of each. Click one to open it; rename (✎), duplicate (⧉), download (⇩) or delete (🗑) it; search by name. Drop a `.demo.zip` on the window to add it.
+- **Save (Ctrl+S):** writes the project to a `.demo.zip` file on your disk: `project.json` plus an `assets/` folder. The first time it asks where; after that Ctrl+S writes to the same file. A **•** after the project's name means it has changed since you last saved the file.
+- **Save as… (Ctrl+Shift+S):** saves to a new file.
+- **Download .demo.zip:** a copy, for backups or to send to someone.
+
+Saving to a file uses the File System Access API (Chrome and Edge). In other browsers Save downloads a new copy each time.
+
+Deleting a project from the library removes it from the browser only; a `.demo.zip` you saved stays on your disk. Assets shared by several projects are kept until the last one using them is deleted.
 
 Browser storage can be cleared by the browser, by cleaning tools or in private windows. **Save a .demo.zip of anything you care about.**
 

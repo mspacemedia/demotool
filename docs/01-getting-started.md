@@ -25,14 +25,22 @@ Other commands:
 | `npm run build:player` | Rebuilds the HTML player template (do it after changing engine code) |
 | `npm run build:shell` | Builds the Windows .exe shell (needs Rust; see [Exporting](11-saving-and-exporting.md#windows-exe)) |
 
+## The start screen
+The editor opens with the start screen:
+- **New blank project**, **Open the showcase demo**, or **Open file…** (a `.demo.zip`).
+- **Take the tour:** a two-minute walk round the panels. Each step lights up one part of the editor; use **Next** / **Back** or the arrow keys, and **Esc** to stop.
+- **Starters:** small ready-made projects to learn from: a *2D shader*, a *3D scene*, a *music-synced* scene and an *old-school intro*. Each one has notes at the top of the **Scenes** panel saying what to try.
+- **Recent:** your latest projects, with a picture of each. **All projects** opens the project library.
+
+Click the **▚ demotool** logo, or **File ▸ Home**, to come back to it. Untick **Show this screen at startup** to go straight to the last project instead. `?nodemo` in the address starts with a blank project and `?demo` opens the showcase demo, both without the start screen.
+
 ## The showcase demo
-On your first visit the editor opens **Slide'n'Drive**, a classic 2000s-style demo made with demotool. Press **Space** to play it. Then take it apart: click its clips on the Timeline, look at each scene in the Graph, and see which params are keyed (◈) or driven by the music (∿).
-- Open it again any time by adding `?demo` to the address. It asks before replacing your project.
-- Start empty instead with **New**, or `?nodemo`.
+**Slide'n'Drive** is a classic 2000s-style demo made with demotool; open it from the start screen. Press **Space** to play it. Then take it apart: click its clips on the Timeline, look at each scene in the Graph, and see which params are keyed (◈) or driven by the music (∿).
+- It opens as a project of its own in the library, so it never replaces your work. Opening it again goes back to the same copy as long as you haven't changed it.
 - Watch it as a standalone player: [mspacemedia.github.io/demotool/demo](https://mspacemedia.github.io/demotool/demo/).
 
 ## Your first production in five minutes
-Click **New** in the toolbar to start from an empty project (the demo stays available via `?demo`).
+Choose **New blank project** on the start screen (or **File ▸ New project**). The project you were working on stays in **File ▸ Projects**.
 
 ### 1. Load music
 Click **Load music** in the toolbar and pick an mp3/wav/ogg/flac file, or a tracker module (.mod/.xm/.s3m/.it).

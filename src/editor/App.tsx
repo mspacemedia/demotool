@@ -10,7 +10,7 @@ import { Scenes } from './panels/Scenes';
 import { ShaderEditor } from './panels/ShaderEditor';
 import { Timeline } from './panels/Timeline';
 import { Viewport } from './panels/Viewport';
-import { transport } from './runtime';
+import { startup, transport } from './runtime';
 import { keyframeDirection } from './keyframeNavigation';
 import { seekKeyframe } from './keyTime';
 import { useEditor } from './store/store';
@@ -21,6 +21,13 @@ import { ShadertoyImportHost } from './panels/ShadertoyImport';
 import { LibraryHost } from './library/Library';
 import { setDockApi } from './layout';
 import { startLiveSignals } from './live/liveSignals';
+import { openProjectDialog, saveProject, saveProjectAs } from './io/fileio';
+import { ProjectsHost } from './io/ProjectsDialog';
+import { DialogHost } from './ui/confirm';
+import { Toasts } from './ui/toast';
+import { StartScreenHost } from './start/StartScreen';
+import { openStartScreen, showAtStartup } from './start/startState';
+import { TourHost } from './tour/Tour';
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   viewport: () => <Viewport />,
@@ -47,6 +54,12 @@ const ownsSpace = (el: HTMLElement) => isTextEntry(el) || el.tagName === 'SELECT
 export function App() {
   const mode = useVJ((s) => s.mode);
   useEffect(() => startLiveSignals(), []);
+  // the start screen: on a first visit, and at every startup unless switched off (not when the URL picked a project)
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.has('nodemo') || q.has('demo')) return;
+    if (startup.firstVisit || showAtStartup()) openStartScreen();
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -58,6 +71,14 @@ export function App() {
         e.preventDefault();
         if (e.code === 'KeyY' || e.shiftKey) st.redo();
         else st.undo();
+        return;
+      }
+      // file shortcuts work everywhere, the code editor included
+      if (mod && !e.altKey && (e.code === 'KeyS' || e.code === 'KeyO')) {
+        e.preventDefault();
+        if (e.code === 'KeyO') void openProjectDialog();
+        else if (e.shiftKey) void saveProjectAs();
+        else void saveProject();
         return;
       }
       if (el.closest('.cm-editor')) return;
@@ -95,6 +116,11 @@ export function App() {
       )}
       <ShadertoyImportHost />
       <LibraryHost />
+      <ProjectsHost />
+      <DialogHost />
+      <StartScreenHost />
+      <TourHost />
+      <Toasts />
     </div>
   );
 }

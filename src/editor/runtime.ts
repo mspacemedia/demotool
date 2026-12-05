@@ -359,8 +359,11 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+/** What startup opened (the start screen decides from this whether to show itself). */
+export const startup = { opened: 'blank' as 'last' | 'blank' | 'demo', firstVisit: false };
+
 export const ready = (async () => {
-  await initPersistence();
+  Object.assign(startup, await initPersistence());
   syncProject();
   requestAnimationFrame(loop);
 })();

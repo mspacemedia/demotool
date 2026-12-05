@@ -103,7 +103,8 @@ export interface AssetRef {
 
 export interface Project {
   version: number;
-  meta: { title: string; author: string };
+  /** notes: shown in the Scenes panel (starters explain what to try) */
+  meta: { title: string; author: string; notes?: string };
   bpm: number;
   /** time in seconds of a downbeat (bar 1, beat 1); the beat grid is anchored here */
   beatOffset: number;

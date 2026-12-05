@@ -1,6 +1,6 @@
 // Rebuilds the published showcase demo from its source, public/demo/slidendrive.demo.zip (a project edited in
 // the editor). Opens it in the editor (which migrates it to the current project format), then writes
-//   public/demo/slidendrive.demo.zip  (opened by the editor on a first visit, and by ?demo)
+//   public/demo/slidendrive.demo.zip  (opened from the start screen, and by ?demo)
 //   public/demo/index.html            (standalone HTML player, the "watch" link)
 // Run it after engine or player changes so the published player is current.
 // To publish a new edit: Save it from the editor and run  node scripts/build-demo.mjs path/to/edit.demo.zip

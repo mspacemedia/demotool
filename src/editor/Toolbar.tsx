@@ -6,7 +6,9 @@ import { tapTempo } from '../engine/beat';
 import { MUSIC_ACCEPT } from '../engine/tracker';
 import { beatAt } from '../engine/transport';
 import { formatTime, useTransport } from './hooks';
-import { newProject, openProjectFile, saveProjectZip, saveState } from './io/persist';
+import { FileMenu } from './FileMenu';
+import { saveState } from './io/persist';
+import { openStartScreen } from './start/startState';
 import { audioStatus, detectTempo, lastDetection, loadAudioFile, transport } from './runtime';
 import { useEditor } from './store/store';
 import { useView } from './store/view';
@@ -18,6 +20,26 @@ function useExternal(listeners: Set<() => void>) {
     listeners.add(force);
     return () => void listeners.delete(force);
   }, [listeners]);
+}
+
+const SAVE_TEXT: Record<string, string> = { saved: 'Saved', pending: 'Saving…', error: 'Autosave failed' };
+
+/** Project name (editable) with its save state: kept in the browser, and whether its file is up to date. */
+function ProjectTitle() {
+  const title = useEditor((s) => s.project.meta.title);
+  const { status, fileName, fileDirty } = saveState;
+  const where = fileName ? `${fileName}${fileDirty ? ' (changed since you last saved it: Ctrl+S)' : ''}` : 'not saved to a file yet (Ctrl+S)';
+  return (
+    <div className="project-name" title={`Kept in this browser automatically. File: ${where}`}>
+      <input aria-label="Project title" value={title} onChange={(e) => useEditor.getState().setMeta({ title: e.target.value })} spellCheck={false} />
+      {fileDirty && (
+        <span className="dirty-dot" aria-label="Changed since the file was saved">
+          •
+        </span>
+      )}
+      <span className={`save-state ${status}`}>{SAVE_TEXT[status]}</span>
+    </div>
+  );
 }
 
 export function Toolbar() {
@@ -33,7 +55,6 @@ export function Toolbar() {
   useExternal(saveState.listeners);
   useExternal(audioStatus.listeners);
   const audioInput = useRef<HTMLInputElement>(null);
-  const projInput = useRef<HTMLInputElement>(null);
   const taps = useRef<number[]>([]);
 
   const { bpm, beatOffset, beatsPerBar } = project;
@@ -59,7 +80,9 @@ export function Toolbar() {
 
   return (
     <header className={`toolbar ${mode}`}>
-      <span className="logo">▚ demotool</span>
+      <button className="logo" title="Home: recent projects, starters, the demo and the tour" onClick={openStartScreen}>
+        ▚ demotool
+      </button>
       <div className="mode-switch" title="Create: build scenes on a timeline · VJ: play scenes live to a DJ, on a second screen">
         <button className={mode === 'create' ? 'on' : ''} onClick={() => useVJ.getState().setMode('create')}>
           Create
@@ -68,20 +91,11 @@ export function Toolbar() {
           VJ
         </button>
       </div>
-      <div className="group">
-        <button title="New project" onClick={() => confirm('Start a new project? Unsaved work is lost (save a .demo.zip first).') && newProject()}>
-          New
-        </button>
-        <button title="Open .demo.zip or project .json" onClick={() => projInput.current?.click()}>
-          Open
-        </button>
-        <button title="Download project + assets as .demo.zip" onClick={() => saveProjectZip()}>
-          Save
-        </button>
-        <input ref={projInput} type="file" accept=".zip,.json" hidden onChange={(e) => e.target.files?.[0] && openProjectFile(e.target.files[0]).catch((err) => alert(err.message))} />
-        <span className={`save-dot ${saveState.status}`} title={`Autosave: ${saveState.status}`} />
+      <div className="group" data-tour="file">
+        <FileMenu />
+        <ViewMenu disabled={mode === 'vj'} />
       </div>
-      <ViewMenu disabled={mode === 'vj'} />
+      <ProjectTitle />
       <div className="group">
         <button disabled={!canUndo} title="Undo (Ctrl+Z)" onClick={undo}>
           ↶
@@ -152,10 +166,10 @@ export function Toolbar() {
       <div className="spacer" />
       {audioStatus.message && <span className="muted small">{audioStatus.message}</span>}
       <input ref={audioInput} type="file" accept={MUSIC_ACCEPT} hidden onChange={(e) => e.target.files?.[0] && loadAudioFile(e.target.files[0])} />
-      <button onClick={() => audioInput.current?.click()} title={project.audioClips.length ? 'Add another audio file at the playhead (on a free audio track)' : 'Load a soundtrack. The tempo is detected automatically.'}>
+      <button data-tour="music" onClick={() => audioInput.current?.click()} title={project.audioClips.length ? 'Add another audio file at the playhead (on a free audio track)' : 'Load a soundtrack. The tempo is detected automatically.'}>
         ♫ {project.audioClips.length ? `+ Audio (${project.audioClips.length} clip${project.audioClips.length === 1 ? '' : 's'})` : 'Load music'}
       </button>
-      <button className="primary" onClick={() => setExportOpen(true)} title="Render a video or export a standalone HTML player">
+      <button className="primary" data-tour="export" onClick={() => setExportOpen(true)} title="Render a video or export a standalone HTML player">
         ⇪ Export
       </button>
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} />}
