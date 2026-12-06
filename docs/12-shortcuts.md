@@ -56,7 +56,13 @@ On a Mac, use ⌘ instead of Ctrl.
 | Shift while dragging | Don't snap to beats |
 | Ctrl+wheel | Zoom |
 | Wheel / Alt+drag | Scroll |
-| Delete | Delete the selected clip or keys |
+| Delete | Delete the selected clips or keys |
+| Ctrl+click a clip | Add it to the selection, or take it out |
+| Ctrl+drag an empty lane | Box-select clips (added to the selection) |
+| Ctrl+A (timeline) | Select all clips |
+| Esc (timeline) | Keep only the clip shown in the Inspector selected |
+| Ctrl while trimming a clip | Ripple on / off for this drag |
+| Drag an audio clip's top-corner handle | Set its fade in / out (snaps to beats; Shift = free) |
 | Double-click (timeline lane) | Add a clip of the current scene |
 | Double-click (curves) | Add a key |
 | Drag empty space / Shift+drag (curves) | Box-select keys / add keys to the selection |

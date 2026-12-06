@@ -45,6 +45,7 @@ The default layout:
 | **Curves** | Keyframe curves of the selected param. |
 | **Shader** | Code of the selected shader node, or the vertex deform of the selected 3D object. Recompiles as you type. |
 | **Graph** | The node graph of the current scene. |
+| **Story** | All the project's text (Text, 3D Text and Scroller nodes) as one plain-text document, in timeline order, like a layout program's story editor. Type straight into it; click a text's label to select its node and jump to its scene. Find (Enter / F3 for the next match) and Replace all, which is one undo step. Show all scenes, just the current one, or **Timeline**: only the text that actually plays. Linked copies show once. **Copy** and **Export .txt** take the texts shown, with scene headings and labels (¶ switches them off for just the text). Edit that anywhere and bring it back with **Paste** or **Import…**: with headings each text finds its node by scene and label, without them the texts go in order; you see how many change before anything does, and it is one undo step. |
 | **Inspector** | Every control of the selected node, clip or audio clip. |
 | **Scenes** | The list of scenes, plus Master audio/video and the production's title, author and length. |
 | **Outliner** | A tree view of the current scene: its image chain, effects, 3D objects. Quick buttons to add effects, text, meshes and lights. |

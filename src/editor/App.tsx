@@ -8,6 +8,7 @@ import { NodeGraph } from './panels/NodeGraph';
 import { Outliner } from './panels/Outliner';
 import { Scenes } from './panels/Scenes';
 import { ShaderEditor } from './panels/ShaderEditor';
+import { StoryEditor } from './panels/StoryEditor';
 import { Timeline } from './panels/Timeline';
 import { Viewport } from './panels/Viewport';
 import { startup, transport } from './runtime';
@@ -40,6 +41,7 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   outliner: () => <Outliner />,
   scenes: () => <Scenes />,
   graph: () => <NodeGraph />,
+  story: () => <StoryEditor />,
 };
 
 function onReady(e: DockviewReadyEvent) {

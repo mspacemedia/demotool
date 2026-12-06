@@ -28,6 +28,8 @@ export interface EditorState {
   selectedSceneId: string | null;
   selectedNodeId: string | null;
   selectedClipId: string | null;
+  /** more clips selected on the timeline besides selectedClipId (which the Inspector shows); only meaningful while it is set */
+  extraClipIds: string[];
   selectedAudioClipId: string | null;
   /** automation path shown in the curve editor */
   selectedCurve: string | null;
@@ -48,6 +50,8 @@ export interface EditorState {
   /** set a node's GLSL: fragment code for shaders, vertex deform code for meshes/text/models */
   setNodeCode(nodeId: string, code: string): void;
   setNodeData(nodeId: string, patch: Record<string, unknown>, opts?: { silent?: boolean }): void;
+  /** Set the text of several text nodes at once, as one undo step (Story editor's Replace all). */
+  setTexts(texts: Record<string, string>, label?: string): void;
   renameNode(nodeId: string, name: string): void;
   addEffect(sceneId: string, fxKey: string): void;
   moveEffect(sceneId: string, nodeId: string, dir: -1 | 1): void;
@@ -104,6 +108,11 @@ export interface EditorState {
   /** put a scene on the timeline at `start` (4 bars long) on the first track that is free there */
   placeClip(sceneId: string, start: number): void;
   deleteClip(id: string): void;
+  /** patch several clips at once (group moves, ripple edits) */
+  updateClips(patches: Record<string, Partial<Omit<Clip, 'id'>>>): void;
+  deleteClips(ids: string[]): void;
+  /** the timeline selection: `primary` is shown in the Inspector, `extra` are selected with it */
+  setClipSelection(primary: string | null, extra: string[]): void;
 
   setBeat(b: { bpm?: number; beatOffset?: number; beatsPerBar?: number }): void;
   setHits(h: Partial<HitSettings>): void;
@@ -235,6 +244,7 @@ export const useEditor = create<EditorState>()(
       if (!p.scenes.some((x) => x.id === s.selectedSceneId)) s.selectedSceneId = p.scenes[0]?.id ?? null;
       if (!findNode(p as Project, s.selectedNodeId ?? '')) s.selectedNodeId = firstShader(p as Project, s.selectedSceneId);
       if (!p.timeline.clips.some((c) => c.id === s.selectedClipId)) s.selectedClipId = null;
+      s.extraClipIds = s.selectedClipId ? s.extraClipIds.filter((id) => id !== s.selectedClipId && p.timeline.clips.some((c) => c.id === id)) : [];
       if (!p.audioClips.some((c) => c.id === s.selectedAudioClipId)) s.selectedAudioClipId = null;
     };
 
@@ -251,6 +261,7 @@ export const useEditor = create<EditorState>()(
       selectedSceneId: initial.scenes[0]?.id ?? null,
       selectedNodeId: firstShader(initial, initial.scenes[0]?.id ?? null),
       selectedClipId: null,
+      extraClipIds: [],
       selectedAudioClipId: null,
       selectedCurve: null,
       compileErrors: {},
@@ -265,6 +276,7 @@ export const useEditor = create<EditorState>()(
           s.selectedSceneId = p.scenes[0]?.id ?? null;
           s.selectedNodeId = firstShader(p, s.selectedSceneId);
           s.selectedClipId = null;
+          s.extraClipIds = [];
           s.selectedCurve = null;
           s.compileErrors = {};
           s.canUndo = false;
@@ -298,6 +310,7 @@ export const useEditor = create<EditorState>()(
       selectClip: (id) =>
         set((s) => {
           s.selectedClipId = id;
+          s.extraClipIds = [];
           if (id) s.selectedAudioClipId = null;
           const clip = s.project.timeline.clips.find((c) => c.id === id);
           if (clip && clip.sceneId !== s.selectedSceneId) {
@@ -328,6 +341,13 @@ export const useEditor = create<EditorState>()(
         if (opts?.silent) set((s) => apply(s.project));
         else edit(`data:${nodeId}:${Object.keys(patch).join(',')}`, apply);
       },
+      setTexts: (texts, label) =>
+        edit(label ?? `texts:${Date.now()}`, (p) => {
+          for (const [nodeId, text] of Object.entries(texts)) {
+            const f = findNode(p as Project, nodeId);
+            if (f) f.node.data.text = text;
+          }
+        }),
       renameNode: (nodeId, name) =>
         edit(`rename:${nodeId}`, (p) => {
           const f = findNode(p as Project, nodeId);
@@ -598,6 +618,7 @@ export const useEditor = create<EditorState>()(
           s.selectedSceneId = scene.id;
           s.selectedNodeId = outputSource(scene.graph)?.id ?? null;
           s.selectedClipId = clip.id;
+          s.extraClipIds = [];
         }),
       addScene: (kind = 'shader', presetKey, opts) =>
         edit('', (p, s) => {
@@ -617,6 +638,7 @@ export const useEditor = create<EditorState>()(
           s.selectedSceneId = scene.id;
           s.selectedNodeId = firstShader(p as Project, scene.id);
           s.selectedClipId = clip.id;
+          s.extraClipIds = [];
         }),
       renameScene: (id, name) =>
         edit(`rename:${id}`, (p) => {
@@ -673,6 +695,7 @@ export const useEditor = create<EditorState>()(
           const clip = { id: newId('clip'), sceneId, start, duration, track };
           p.timeline.clips.push(clip);
           s.selectedClipId = clip.id;
+          s.extraClipIds = [];
         }),
       placeClip: (sceneId, start) =>
         edit('', (p, s) => {
@@ -683,6 +706,7 @@ export const useEditor = create<EditorState>()(
           p.timeline.clips.push(clip);
           p.duration = Math.max(p.duration, start + dur);
           s.selectedClipId = clip.id;
+          s.extraClipIds = [];
         }),
       updateClip: (id, patch) =>
         edit(`clip:${id}`, (p) => {
@@ -694,6 +718,23 @@ export const useEditor = create<EditorState>()(
           p.timeline.clips = p.timeline.clips.filter((c) => c.id !== id);
           if (s.selectedClipId === id) s.selectedClipId = null;
         }),
+      updateClips: (patches) =>
+        edit(`clips:${Object.keys(patches).sort().join(',')}`, (p) => {
+          for (const c of p.timeline.clips) if (patches[c.id]) Object.assign(c, patches[c.id]);
+        }),
+      deleteClips: (ids) =>
+        edit('', (p, s) => {
+          const gone = new Set(ids);
+          p.timeline.clips = p.timeline.clips.filter((c) => !gone.has(c.id));
+          if (s.selectedClipId && gone.has(s.selectedClipId)) s.selectedClipId = null;
+          s.extraClipIds = [];
+        }),
+      setClipSelection: (primary, extra) => {
+        get().selectClip(primary); // switches scene like a click does
+        set((s) => {
+          s.extraClipIds = primary ? [...new Set(extra)].filter((id) => id !== primary) : [];
+        });
+      },
 
       setBeat: (b) =>
         edit('beat', (p) => {
@@ -747,7 +788,10 @@ export const useEditor = create<EditorState>()(
       selectAudioClip: (id) =>
         set((s) => {
           s.selectedAudioClipId = id;
-          if (id) s.selectedClipId = null;
+          if (id) {
+            s.selectedClipId = null;
+            s.extraClipIds = [];
+          }
         }),
 
       setCompileErrors: (nodeId, errs) =>

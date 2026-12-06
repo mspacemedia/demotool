@@ -25,7 +25,7 @@ A module stores its notes, so sync doesn't have to guess from the sound: it know
 Audio clips behave like scene clips: drag to move, drag the edges to trim. Select one to set, in the Inspector:
 - start, in-point, length and track
 - **gain** in dB
-- **fade in / out**
+- **fade in / out:** in the Inspector, or drag the small amber handle at a clip's top-left / top-right corner on the timeline inwards (snaps to beats; Shift = free; the length shows while you drag)
 - **⤨ Crossfade from …:** when a clip overlaps another, this sets matching equal-power fades over the overlap, for a DJ-style mix.
 
 All clips are mixed into one soundtrack. Playback, beat detection, `uFFT`, modulators and exports all use that same mix.

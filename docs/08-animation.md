@@ -118,9 +118,11 @@ Browsers can't receive OSC (it travels over UDP), so a small bridge passes it on
 |---|---|
 | Add | **+ clip** on a scene card, or double-click an empty lane (adds the current scene) |
 | Move | drag (vertically to change track) |
+| Select several | Ctrl+click clips, Ctrl+drag a box over empty lanes, or Ctrl+A for all. Dragging any selected clip moves them all, keeping their spacing and tracks. The Inspector shows the one you clicked last. |
 | Trim | drag the edges. Trimming the left edge changes the **in-point**, so the content stays where it was. |
+| Ripple trim | switch on **Ripple** under the timeline (or hold Ctrl while trimming): the clips after it move with it on all tracks, so the gaps stay. That includes clips overlapping its end (a crossfade on another track); clips that sit inside it (an overlay title) or began before it stay put. Trimming the left edge then keeps the clip's start and pulls (or pushes) everything after it. Audio clips never move, so check the sync with the music afterwards. |
 | Free placement | hold Shift (otherwise moves snap to beats) |
-| Delete | select, then Delete |
+| Delete | select, then Delete (all selected clips) |
 | Zoom / scroll | Ctrl+wheel / wheel or Alt+drag |
 
 ### Blend modes

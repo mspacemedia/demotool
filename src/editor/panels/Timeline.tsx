@@ -9,6 +9,7 @@ import { scopeTimeOffset } from '../keyTime';
 import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useView, zoomAt } from '../store/view';
 import { ShortcutsButton } from '../ShortcutsOverlay';
+import { clipsInBox, moveGroup, trimEnd, trimStart, type ClipPatches } from '../timelineEdit';
 
 const RULER = 20;
 const WAVE = 44;
@@ -16,6 +17,9 @@ const MAX_ROW = 26;
 const MIN_ROW = 12;
 const KEYS = 16;
 const EDGE = 6;
+/** audio fade handles: square size, and how far down the clip they can be grabbed */
+const FADE_HANDLE = 7;
+const FADE_GRAB = 9;
 
 const COLORS = ['#5b45c4', '#3c7dd9', '#2fa37a', '#c4733c', '#c4456f', '#8a9a2f'];
 
@@ -27,11 +31,14 @@ export function snapDivision(pxPerSec: number, bpm: number): number {
 
 type Drag =
   | { kind: 'scrub' }
-  | { kind: 'move'; clip: Clip; grabT: number; grabTrack: number }
-  | { kind: 'resize-l' | 'resize-r'; clip: Clip }
+  // snapshot: every clip as it was when the drag began; touched: clips this drag has changed so far
+  | { kind: 'move'; clip: Clip; grabT: number; ids: string[]; snapshot: Clip[]; touched: Set<string>; moved: boolean; collapse: boolean }
+  | { kind: 'resize-l' | 'resize-r'; clip: Clip; snapshot: Clip[]; touched: Set<string> }
+  | { kind: 'box'; t0: number; y0: number; t1: number; y1: number; base: string[] }
   | { kind: 'pan'; x0: number; start0: number }
   | { kind: 'amove'; clip: AudioClip; grabT: number }
-  | { kind: 'aresize-l' | 'aresize-r'; clip: AudioClip };
+  | { kind: 'aresize-l' | 'aresize-r'; clip: AudioClip }
+  | { kind: 'afade-in' | 'afade-out'; clip: AudioClip };
 
 /** Hit detection settings: which band counts as a hit, and how strong it must be. */
 function HitsBar() {
@@ -94,6 +101,15 @@ function HitsBar() {
   );
 }
 
+function RippleToggle() {
+  const ripple = useView((s) => s.ripple);
+  return (
+    <label className={`ripple-toggle ${ripple ? 'on' : ''}`} title="Ripple: trimming a clip moves every clip after it, on all tracks, so the gaps stay. Hold Ctrl while trimming to do the opposite for one drag. Music clips don't move.">
+      <input type="checkbox" checked={ripple} onChange={(e) => useView.getState().set({ ripple: e.target.checked })} /> Ripple
+    </label>
+  );
+}
+
 export function Timeline() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -121,10 +137,34 @@ export function Timeline() {
     const audioTrackAt = (p: Project, y: number) => Math.max(0, Math.floor((y - audioTop(p)) / (ROW + 2)));
     const xOf = (t: number) => (t - V().start) * V().pxPerSec;
     const tOf = (x: number) => V().start + x / V().pxPerSec;
+    /** x of an audio clip's fade-in / fade-out handles, kept inside the clip */
+    const fadeHandleXs = (c: AudioClip) => {
+      const x0 = xOf(c.start);
+      const x1 = xOf(c.start + c.duration);
+      const half = FADE_HANDLE / 2;
+      return { fi: Math.min(Math.max(xOf(c.start + c.fadeIn), x0 + half), x1 - half), fo: Math.max(Math.min(xOf(c.start + c.duration - c.fadeOut), x1 - half), x0 + half) };
+    };
     const snap = (t: number, free: boolean) => {
       const p = P();
       return free ? t : snapToBeat(t, p.bpm, p.beatOffset, snapDivision(V().pxPerSec, p.bpm));
     };
+
+    /** the timeline selection: the Inspector's clip first, then the others selected with it */
+    const selection = () => {
+      const st = useEditor.getState();
+      return st.selectedClipId ? [st.selectedClipId, ...st.extraClipIds] : [];
+    };
+    /** Apply a drag's patches; clips it changed earlier but not now go back to how they were (ripple switched off mid-drag). */
+    const applyPatches = (d: { snapshot: Clip[]; touched: Set<string> }, patches: ClipPatches) => {
+      for (const id of d.touched) {
+        if (patches[id]) continue;
+        const o = d.snapshot.find((c) => c.id === id);
+        if (o) patches[id] = { start: o.start, duration: o.duration, track: o.track, offset: o.offset };
+      }
+      for (const id of Object.keys(patches)) d.touched.add(id);
+      useEditor.getState().updateClips(patches);
+    };
+    const rippleOn = (e: { ctrlKey: boolean; metaKey: boolean }) => V().ripple !== (e.ctrlKey || e.metaKey);
 
     const draw = () => {
       relayout();
@@ -260,7 +300,7 @@ export function Timeline() {
         const x0 = xOf(c.start);
         const x1 = xOf(c.start + c.duration);
         if (x1 < 0 || x0 > w) continue;
-        const selected = c.id === st.selectedClipId;
+        const selected = c.id === st.selectedClipId || (!!st.selectedClipId && st.extraClipIds.includes(c.id));
         ctx.fillStyle = COLORS[si % COLORS.length] ?? '#444';
         ctx.globalAlpha = c.sceneId === st.selectedSceneId ? 1 : 0.65;
         ctx.fillRect(x0 + 1, y, x1 - x0 - 2, ROW);
@@ -346,6 +386,23 @@ export function Timeline() {
         const name = p.assets.find((a) => a.id === c.assetId)?.name ?? '?';
         ctx.fillStyle = '#e6fffb';
         ctx.fillText(name, Math.max(x0, 0) + 6, y + Math.min(11, ROW - 2));
+        // fade handles at the top of each slope (at the corners when there is no fade): drag to set the fade
+        const fx = fadeHandleXs(c);
+        for (const [hx, kind] of [[fx.fi, 'afade-in'], [fx.fo, 'afade-out']] as const) {
+          const active = drag?.kind === kind && drag.clip.id === c.id;
+          ctx.fillStyle = active ? '#fff' : '#f2b13d';
+          ctx.fillRect(Math.round(hx - FADE_HANDLE / 2), y + 1, FADE_HANDLE, FADE_HANDLE - 1);
+          if (active) {
+            const len = kind === 'afade-in' ? c.fadeIn : c.fadeOut;
+            const label = `${len.toFixed(2)} s · ${(len / (60 / p.bpm)).toFixed(1)} beats`;
+            const tw = ctx.measureText(label).width;
+            const lx = kind === 'afade-in' ? hx + 8 : hx - tw - 8;
+            ctx.fillStyle = 'rgba(10,11,14,0.9)';
+            ctx.fillRect(lx - 4, y, tw + 8, Math.max(ROW, 14));
+            ctx.fillStyle = '#fff';
+            ctx.fillText(label, lx, y + Math.max(ROW, 14) / 2 + 4);
+          }
+        }
         ctx.restore();
         if (sel) {
           ctx.strokeStyle = '#fff';
@@ -395,6 +452,18 @@ export function Timeline() {
         ctx.fillText('END', ex + 3, h - 4);
       }
 
+      // box selection
+      if (drag?.kind === 'box') {
+        const bx0 = xOf(Math.min(drag.t0, drag.t1));
+        const bx1 = xOf(Math.max(drag.t0, drag.t1));
+        const by0 = Math.min(drag.y0, drag.y1);
+        const by1 = Math.max(drag.y0, drag.y1);
+        ctx.fillStyle = 'rgba(139,108,255,0.15)';
+        ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+        ctx.strokeStyle = '#8b6cff';
+        ctx.strokeRect(Math.round(bx0) + 0.5, Math.round(by0) + 0.5, Math.round(bx1 - bx0), Math.round(by1 - by0));
+      }
+
       // playhead
       const px = Math.round(xOf(t)) + 0.5;
       ctx.strokeStyle = '#ff4d6a';
@@ -424,7 +493,7 @@ export function Timeline() {
       }
       return null;
     };
-    const hitAudio = (x: number, y: number): { clip: AudioClip; zone: 'l' | 'r' | 'body' } | null => {
+    const hitAudio = (x: number, y: number): { clip: AudioClip; zone: 'l' | 'r' | 'body' | 'fi' | 'fo' } | null => {
       const p = P();
       const at = audioTop(p);
       for (const c of [...p.audioClips].reverse()) {
@@ -433,6 +502,13 @@ export function Timeline() {
         const x0 = xOf(c.start);
         const x1 = xOf(c.start + c.duration);
         if (x < x0 || x > x1) continue;
+        if (y < cy + FADE_GRAB) {
+          // fade handles win over the trim edges in the clip's top band; the nearer one if they meet
+          const fx = fadeHandleXs(c);
+          const dIn = Math.abs(x - fx.fi);
+          const dOut = Math.abs(x - fx.fo);
+          if (Math.min(dIn, dOut) <= FADE_HANDLE) return { clip: c, zone: dIn <= dOut ? 'fi' : 'fo' };
+        }
         if (x - x0 <= EDGE) return { clip: c, zone: 'l' };
         if (x1 - x <= EDGE) return { clip: c, zone: 'r' };
         return { clip: c, zone: 'body' };
@@ -448,9 +524,18 @@ export function Timeline() {
     // Delete/Backspace removes the selected clip only while the timeline has keyboard focus
     const keydown = (e: KeyboardEvent) => {
       const st = useEditor.getState();
-      if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedClipId) {
+      const sel = selection();
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) {
         e.preventDefault();
-        st.deleteClip(st.selectedClipId);
+        if (sel.length > 1) st.deleteClips(sel);
+        else st.deleteClip(sel[0]);
+      } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') {
+        e.preventDefault();
+        const all = P().timeline.clips.map((c) => c.id);
+        if (all.length) st.setClipSelection(st.selectedClipId ?? all[0], all);
+      } else if (e.key === 'Escape' && sel.length > 1) {
+        e.preventDefault();
+        st.setClipSelection(sel[0], []);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedAudioClipId) {
         e.preventDefault();
         st.deleteAudioClip(st.selectedAudioClipId);
@@ -472,7 +557,12 @@ export function Timeline() {
         if (ha) {
           st.selectAudioClip(ha.clip.id);
           beginGesture();
-          drag = ha.zone === 'body' ? { kind: 'amove', clip: ha.clip, grabT: tOf(x) - ha.clip.start } : { kind: ha.zone === 'l' ? 'aresize-l' : 'aresize-r', clip: ha.clip };
+          drag =
+            ha.zone === 'body'
+              ? { kind: 'amove', clip: ha.clip, grabT: tOf(x) - ha.clip.start }
+              : ha.zone === 'fi' || ha.zone === 'fo'
+                ? { kind: ha.zone === 'fi' ? 'afade-in' : 'afade-out', clip: ha.clip }
+                : { kind: ha.zone === 'l' ? 'aresize-l' : 'aresize-r', clip: ha.clip };
           return;
         }
         st.selectAudioClip(null);
@@ -481,11 +571,32 @@ export function Timeline() {
         return;
       }
       const h = y >= tracksTop ? hit(x, y) : null;
+      const mod = e.ctrlKey || e.metaKey;
       if (h) {
-        st.selectClip(h.clip.id);
+        const id = h.clip.id;
+        const sel = selection();
+        if (mod && h.zone === 'body') {
+          // Ctrl+click: add the clip to the selection, or take it out
+          if (sel.includes(id)) {
+            const rest = sel.filter((x) => x !== id);
+            st.setClipSelection(rest[0] ?? null, rest);
+          } else st.setClipSelection(id, sel);
+          return;
+        }
+        const inGroup = sel.length > 1 && sel.includes(id);
+        if (!inGroup) st.selectClip(id);
+        else if (sel[0] !== id) st.setClipSelection(id, sel);
         beginGesture();
-        if (h.zone === 'body') drag = { kind: 'move', clip: h.clip, grabT: tOf(x) - h.clip.start, grabTrack: h.clip.track };
-        else drag = { kind: h.zone === 'l' ? 'resize-l' : 'resize-r', clip: h.clip };
+        const snapshot = P().timeline.clips.map((c) => ({ ...c }));
+        if (h.zone === 'body')
+          drag = { kind: 'move', clip: h.clip, grabT: tOf(x) - h.clip.start, ids: inGroup ? sel : [id], snapshot, touched: new Set(), moved: false, collapse: inGroup };
+        else drag = { kind: h.zone === 'l' ? 'resize-l' : 'resize-r', clip: h.clip, snapshot, touched: new Set() };
+        return;
+      }
+      if (y >= tracksTop && mod) {
+        // Ctrl+drag on empty lanes: box selection, added to what is selected
+        const t = tOf(x);
+        drag = { kind: 'box', t0: t, y0: y, t1: t, y1: y, base: selection() };
         return;
       }
       if (y >= tracksTop) st.selectClip(null);
@@ -496,7 +607,7 @@ export function Timeline() {
       const { x, y } = local(e);
       if (!drag) {
         const h = y >= audioTop(P()) - 4 ? hitAudio(x, y) : y >= tracksTop ? hit(x, y) : null;
-        const c = h ? (h.zone === 'body' ? 'grab' : 'ew-resize') : y < tracksTop ? 'text' : 'default';
+        const c = h ? (h.zone === 'body' ? 'grab' : h.zone === 'fi' || h.zone === 'fo' ? 'col-resize' : 'ew-resize') : y < tracksTop ? 'text' : 'default';
         if (c !== hoverCursor) cv.style.cursor = hoverCursor = c;
         return;
       }
@@ -511,20 +622,29 @@ export function Timeline() {
           break;
         case 'move': {
           const start = Math.max(0, snap(tOf(x) - drag.grabT, free));
-          st.updateClip(drag.clip.id, { start, track: trackAt(y) });
+          const patches = moveGroup(drag.snapshot, drag.ids, drag.clip.id, start, trackAt(y));
+          const p0 = patches[drag.clip.id];
+          if (!drag.moved && p0 && p0.start === drag.clip.start && p0.track === drag.clip.track) break;
+          drag.moved = true;
+          applyPatches(drag, patches);
           break;
         }
-        case 'resize-l': {
-          // trim the in-point: content (and its keys) stay where they are in song time
-          const end = drag.clip.start + drag.clip.duration;
-          const start = Math.min(end - 0.05, Math.max(0, snap(tOf(x), free)));
-          const offset = (drag.clip.offset ?? 0) + (start - drag.clip.start);
-          st.updateClip(drag.clip.id, { start, duration: end - start, offset });
+        case 'resize-l':
+          // trim the in-point: content (and its keys) stay where they are in song time; with ripple the
+          // clip keeps its start and everything after it moves instead
+          applyPatches(drag, trimStart(drag.snapshot, drag.clip.id, snap(tOf(x), free), rippleOn(e)));
           break;
-        }
-        case 'resize-r': {
-          const end = Math.max(drag.clip.start + 0.05, snap(tOf(x), free));
-          st.updateClip(drag.clip.id, { duration: end - drag.clip.start });
+        case 'resize-r':
+          applyPatches(drag, trimEnd(drag.snapshot, drag.clip.id, snap(tOf(x), free), rippleOn(e)));
+          break;
+        case 'box': {
+          drag.t1 = tOf(x);
+          drag.y1 = y;
+          const inBox = clipsInBox(P().timeline.clips, drag.t0, drag.t1, trackAt(Math.min(drag.y0, y)), trackAt(Math.max(drag.y0, y)));
+          const ids = [...new Set([...drag.base, ...inBox])];
+          const cur = selection();
+          if (ids.length !== cur.length || ids.some((id) => !cur.includes(id))) st.setClipSelection(cur.find((id) => ids.includes(id)) ?? ids[0] ?? null, ids);
+          draw();
           break;
         }
         case 'amove': {
@@ -541,6 +661,20 @@ export function Timeline() {
           st.updateAudioClip(c.id, { start, duration: end - start, offset: c.offset + (start - c.start) });
           break;
         }
+        case 'afade-in': {
+          // the fade ends where the pointer is (snapped in song time); it can't run into the fade-out
+          const c = drag.clip;
+          const fadeIn = Math.min(Math.max(0, snap(tOf(x), free) - c.start), c.duration - c.fadeOut);
+          st.updateAudioClip(c.id, { fadeIn });
+          break;
+        }
+        case 'afade-out': {
+          const c = drag.clip;
+          const end = c.start + c.duration;
+          const fadeOut = Math.min(Math.max(0, end - snap(tOf(x), free)), c.duration - c.fadeIn);
+          st.updateAudioClip(c.id, { fadeOut });
+          break;
+        }
         case 'aresize-r': {
           const c = drag.clip;
           const fileLen = audioBuffers.get(c.assetId)?.duration ?? Infinity;
@@ -551,8 +685,12 @@ export function Timeline() {
       }
     };
     const up = () => {
-      if (drag && drag.kind !== 'scrub' && drag.kind !== 'pan') endGesture();
+      if (drag && drag.kind !== 'scrub' && drag.kind !== 'pan' && drag.kind !== 'box') endGesture();
+      // a plain click on one clip of a selection (no drag) selects just that clip
+      if (drag?.kind === 'move' && drag.collapse && !drag.moved) useEditor.getState().selectClip(drag.clip.id);
+      const wasBox = drag?.kind === 'box';
       drag = null;
+      if (wasBox) draw();
     };
     const dbl = (e: MouseEvent) => {
       relayout();
@@ -634,7 +772,9 @@ export function Timeline() {
       <HitsBar />
       <canvas className="timeline" ref={ref} tabIndex={0} />
       <div className="timeline-help">
-        Drag clips to move or resize · double-click an empty lane to add a clip <ShortcutsButton title="Shift = no snap · Ctrl+wheel zoom · wheel / Alt+drag scroll. Click for every shortcut (? or F1)." />
+        <RippleToggle />
+        Drag clips to move or resize · Ctrl+click / Ctrl+drag to select several · double-click an empty lane to add a clip{' '}
+        <ShortcutsButton title="Shift = no snap · Ctrl while trimming = ripple on/off · Ctrl+A all clips · Ctrl+wheel zoom · wheel / Alt+drag scroll. Click for every shortcut (? or F1)." />
       </div>
     </div>
   );

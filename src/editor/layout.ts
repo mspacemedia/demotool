@@ -11,6 +11,7 @@ export const PANELS: PanelDef[] = [
   { id: 'viewport', title: 'Viewport' },
   { id: 'shader', title: 'Shader' },
   { id: 'graph', title: 'Graph' },
+  { id: 'story', title: 'Story' },
   { id: 'timeline', title: 'Timeline' },
   { id: 'curves', title: 'Curves' },
   { id: 'inspector', title: 'Inspector' },
@@ -81,6 +82,7 @@ function buildDefault(a: DockviewApi): void {
   add('curves', { referencePanel: 'timeline', direction: 'below' });
   add('shader', { referencePanel: 'viewport', direction: 'right' });
   add('graph', { referencePanel: 'shader', direction: 'within' });
+  add('story', { referencePanel: 'shader', direction: 'within' });
   add('inspector', { direction: 'right' });
   add('scenes', { referencePanel: 'inspector', direction: 'within' });
   add('outliner', { referencePanel: 'inspector', direction: 'within' });
@@ -99,8 +101,9 @@ function buildDefault(a: DockviewApi): void {
 /** Where a reopened panel goes: as a tab next to its usual neighbours, or else on its usual side. */
 const HOME: Record<string, { tabWith: string[]; fallback: AddPanelOptions['position'] }> = {
   viewport: { tabWith: [], fallback: { direction: 'left' } },
-  shader: { tabWith: ['graph'], fallback: { direction: 'right' } },
-  graph: { tabWith: ['shader'], fallback: { direction: 'right' } },
+  shader: { tabWith: ['graph', 'story'], fallback: { direction: 'right' } },
+  graph: { tabWith: ['shader', 'story'], fallback: { direction: 'right' } },
+  story: { tabWith: ['graph', 'shader'], fallback: { direction: 'right' } },
   timeline: { tabWith: [], fallback: { direction: 'below' } },
   curves: { tabWith: [], fallback: { direction: 'below' } },
   inspector: { tabWith: ['scenes', 'outliner', 'assets'], fallback: { direction: 'right' } },

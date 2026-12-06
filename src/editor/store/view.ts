@@ -8,8 +8,10 @@ export interface ViewState {
   metronome: boolean;
   /** draw detected hits in the timeline waveform strip */
   showHits: boolean;
+  /** trimming a clip moves every clip after it (all tracks); Ctrl while dragging does the opposite */
+  ripple: boolean;
   setView(v: Partial<Pick<ViewState, 'start' | 'pxPerSec'>>): void;
-  set(v: Partial<Pick<ViewState, 'follow' | 'metronome' | 'showHits'>>): void;
+  set(v: Partial<Pick<ViewState, 'follow' | 'metronome' | 'showHits' | 'ripple'>>): void;
 }
 
 export const useView = create<ViewState>()((set) => ({
@@ -18,6 +20,7 @@ export const useView = create<ViewState>()((set) => ({
   follow: true,
   metronome: false,
   showHits: true,
+  ripple: false,
   setView: (v) =>
     set((s) => ({
       start: Math.max(0, v.start ?? s.start),
