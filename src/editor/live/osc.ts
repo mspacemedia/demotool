@@ -1,7 +1,11 @@
 // OSC input for OSC signal nodes. Browsers can't receive UDP, so `npm run osc-bridge` (scripts/osc-bridge.mjs)
 // listens for OSC on UDP and passes each message on over a local WebSocket as JSON { a: address, v: [numbers] }.
+// The desktop app runs the bridge itself, started on the first connect.
 
 export const OSC_BRIDGE_URL = 'ws://127.0.0.1:8765';
+
+/** What the desktop app offers the editor (electron/preload.cjs); undefined in the browser. */
+export const desktop = (globalThis as { demotoolDesktop?: { platform: string; startOscBridge(): Promise<boolean> } }).demotoolDesktop;
 
 type Status = 'off' | 'connecting' | 'on' | 'closed';
 
@@ -12,11 +16,22 @@ class OscInput {
   private listeners = new Set<() => void>();
   private learner: ((address: string) => void) | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
+  private bridgeStarted = false;
   /** addresses seen, newest first (for picking one) */
   recent: string[] = [];
 
   connect(): void {
     if (this.ws && (this.status === 'on' || this.status === 'connecting')) return;
+    if (desktop && !this.bridgeStarted) {
+      // the desktop app's own bridge: start it, then connect
+      this.bridgeStarted = true;
+      this.set('connecting');
+      desktop.startOscBridge().then(
+        () => this.connect(),
+        () => this.connect(),
+      );
+      return;
+    }
     this.set('connecting');
     let ws: WebSocket;
     try {

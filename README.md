@@ -2,7 +2,7 @@
 
 A browser demotool for demoscene-style productions: Three.js/WebGL2 engine + React editor.
 
-**▶ [Try it live](https://mspacemedia.github.io/demotool/)** (opens the showcase demo) · **🎬 [Watch the demo](https://mspacemedia.github.io/demotool/demo/)** · **📖 [User manual](docs/README.md)**: getting started, shaders, 3D, animation, beat sync, VJ mode, export.
+**▶ [Try it live](https://mspacemedia.github.io/demotool/)** (opens the showcase demo) · **💻 [Desktop app](https://github.com/mspacemedia/demotool/releases)** (Windows, macOS, Linux) · **🎬 [Watch the demo](https://mspacemedia.github.io/demotool/demo/)** · **📖 [User manual](docs/README.md)**: getting started, shaders, 3D, animation, beat sync, VJ mode, export.
 
 ![demotool](docs/images/layout.png)
 

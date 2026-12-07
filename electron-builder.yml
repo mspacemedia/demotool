@@ -1,0 +1,33 @@
+# Desktop installers (npm run app:dist): the built editor (dist/) in Electron. Unsigned unless signing secrets are
+# set (CSC_LINK / CSC_KEY_PASSWORD, and APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID for notarizing).
+appId: space.demotool.editor
+productName: demotool
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - electron/**
+  - scripts/osc-bridge.mjs
+  - package.json
+  # everything the editor needs is bundled into dist/ by Vite: no node_modules in the app
+  - "!node_modules/**"
+asarUnpack:
+  - scripts/osc-bridge.mjs
+win:
+  target: nsis
+  artifactName: demotool-${version}-windows-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  category: public.app-category.graphics-design
+  artifactName: demotool-${version}-mac-${arch}.${ext}
+linux:
+  target: [AppImage, deb]
+  category: Graphics
+  maintainer: demotool
+  artifactName: demotool-${version}-linux-${arch}.${ext}

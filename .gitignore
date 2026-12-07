@@ -39,3 +39,6 @@ demotool-space-site/
 !audio/slidendrive.mp3
 !public/demo/
 !public/demo/*
+
+# desktop app installers (npm run app:dist)
+release/

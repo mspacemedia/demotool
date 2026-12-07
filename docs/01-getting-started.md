@@ -5,6 +5,18 @@
 - **Graphics:** a GPU with WebGL2 support. Any discrete or modern integrated GPU will do.
 - **To run from source:** [Node.js](https://nodejs.org) 20 or newer.
 
+## Desktop app
+
+demotool also comes as an installable app for **Windows**, **macOS** and **Linux**, with the same editor in its own window. Download it from the repository's [Releases](https://github.com/mspacemedia/demotool/releases) page:
+
+| System | File | Notes |
+|---|---|---|
+| Windows | `demotool-…-windows-x64.exe` (installer) | The app isn't signed yet: if SmartScreen warns about an unknown publisher, choose **More info → Run anyway**. |
+| macOS | `demotool-…-mac-arm64.dmg` (Apple Silicon) or `-mac-x64.dmg` (Intel) | Not signed yet: if macOS won't open it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. If it says the app is damaged, run `xattr -cr /Applications/demotool.app` in Terminal. |
+| Linux | `demotool-…-linux-x86_64.AppImage` or `.deb` | Make the AppImage executable (`chmod +x`) and run it. |
+
+The app behaves like the editor in Chrome: MIDI, saving and opening projects, video export and every export format work the same. **OSC input needs no extra step:** the app starts its own OSC bridge the first time an OSC node connects (allow it through the firewall if asked, so phones and tablets can send to it). Projects are kept separately from the ones in your browser: save a project as a file in one and open it in the other to move it across.
+
 ## Install and run
 
 ```
@@ -24,6 +36,10 @@ Other commands:
 | `npm test` | Runs the unit tests |
 | `npm run build:player` | Rebuilds the HTML player template (do it after changing engine code) |
 | `npm run build:shell` | Builds the Windows .exe shell (needs Rust; see [Exporting](11-saving-and-exporting.md#windows-exe)) |
+| `npm run app` | Builds the editor and opens it in the desktop app (Electron) |
+| `npm run app:dist` | Builds desktop installers for this system into `release/` |
+
+Pushing a version tag (`git tag v0.2.0` then `git push origin v0.2.0`) makes GitHub build the Windows, macOS and Linux installers and publish them as a Release (`.github/workflows/desktop.yml`). **Run workflow** on the *Desktop apps* action builds them without a Release. The app takes its version from the tag.
 
 ## The start screen
 The editor opens with the start screen:

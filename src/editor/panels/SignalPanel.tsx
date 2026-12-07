@@ -6,7 +6,7 @@ import { MIDI_KINDS, SEQ_LANES, SEQ_STEPS, seqPattern, signalChannels, USES_AUDI
 import { useTransport } from '../hooks';
 import { scopeTimeOffset } from '../keyTime';
 import { midi } from '../live/midi';
-import { osc, OSC_BRIDGE_URL } from '../live/osc';
+import { desktop, osc, OSC_BRIDGE_URL } from '../live/osc';
 import { liveValue } from '../live/liveSignals';
 import { engine } from '../runtime';
 import { useEditor } from '../store/store';
@@ -183,7 +183,7 @@ function OscSettings({ node }: { node: GraphNode }) {
       <span className="small">
         {osc.status === 'on' ? `connected (${OSC_BRIDGE_URL})` : (
           <>
-            not running: start it with <code>npm run osc-bridge</code> (OSC in on UDP port 9000){' '}
+            {desktop ? 'starting the built-in bridge (OSC in on UDP port 9000; allow it through the firewall if asked)' : <>not running: start it with <code>npm run osc-bridge</code> (OSC in on UDP port 9000)</>}{' '}
             <button onClick={() => osc.connect()}>Retry</button>
           </>
         )}

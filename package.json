@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "repository": "github:mspacemedia/demotool",
   "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && npm run build:player && vite build",
@@ -17,7 +18,9 @@
     "build:shell": "node scripts/build-shell.mjs",
     "build:demo": "node scripts/build-demo.mjs",
     "build:site": "node scripts/build-site.mjs",
-    "osc-bridge": "node scripts/osc-bridge.mjs"
+    "osc-bridge": "node scripts/osc-bridge.mjs",
+    "app": "npm run build && electron .",
+    "app:dist": "npm run build && electron-builder"
   },
   "dependencies": {
     "@codemirror/lang-cpp": "^6.0.3",
@@ -53,6 +56,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "puppeteer-core": "^24.43.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
