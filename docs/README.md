@@ -25,7 +25,7 @@ It runs entirely in your browser on Three.js / WebGL2. Nothing is uploaded anywh
 | 11 | [Saving and exporting](11-saving-and-exporting.md) | Autosave, project files, video, HTML player, Windows .exe |
 | 12 | [Keyboard shortcuts](12-shortcuts.md) | Every shortcut in one place |
 | 13 | [Troubleshooting and FAQ](13-troubleshooting.md) | Common problems and fixes |
-| 14 | [2D motion graphics](14-2d-motion.md) | Render 2D, vector shapes, text outlines, Group 2D, the Duplicator, effectors |
+| 14 | [2D motion graphics](14-2d-motion.md) | Render 2D, vector shapes, text outlines, Group 2D, the Duplicator, effectors, shape modifiers, Follow and Connect chains |
 
 ## Ideas that run through everything
 

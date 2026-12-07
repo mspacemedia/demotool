@@ -75,6 +75,33 @@ The Duplicator has its own **Transform** and **opacity** as well, applied to all
 
 Within a batch, all the fills are drawn before all the strokes. Overlapping copies with outlines show their outlines on top of the neighbouring fills.
 
+## Shape modifiers
+
+Modifiers take shapes in and put changed shapes out: wire a shape (or a Group, or a Duplicator) into the **shapes** input. When a shape is selected, adding a modifier wraps it, like a Group. Every modifier has an **on** switch for comparing with and without it. Copies of one shape are modified once and still draw as one batch.
+
+| Modifier | What it does | Settings |
+|---|---|---|
+| **Trim path** | keeps part of each outline, as an open line: animate **end** from 0 to 1 to draw a shape on | **start**, **end**, **offset** (slides the visible part round; closed outlines wrap, so animating it makes a running line), **paths**: *each path* trims every outline the same way, *all paths as one* draws them one after another (letters written in order) |
+| **Round corners** | rounds every corner with an arc | **radius** (limited by half the neighbouring edges) |
+| **Offset path** | grows (or shrinks) filled outlines; holes shrink as the outline grows | **amount** (px; negative shrinks), **join** (miter, round, bevel) |
+| **Outline stroke** | the stroke, dashes included, becomes a filled shape in the stroke's colour | (the shape's own stroke settings) |
+| **Boolean** | combines everything in **shapes** (A) with everything in **b** (B), where they sit in the Render 2D | **operation**: union, subtract (A minus B), intersect, exclude. The result takes the look of A's first shape and has its own **Transform** and **opacity**. |
+| **Resample** | evenly spaced points along the outlines: big spacing gives a low-poly look | **spacing** |
+| **Warp** | bends outlines | **mode** (*wave* travelling along **direction**, *noise*, *twist* round the centre, *bulge*), **amount**, **wavelength**, **speed**, **phase**, **radius** (twist / bulge), **detail** (long edges are split into pieces this long so they can bend), **seed** |
+
+Modifiers work on outlines in the shape's own space, so a Warp on a shape inside a Duplicator bends every copy the same way. Put the Duplicator into the Warp instead to bend the whole set of copies. Offset, Outline stroke and Boolean output filled outlines; a Trim path outputs open lines, so give the shape a stroke.
+
+## Chains
+
+| Node | What it does | Settings |
+|---|---|---|
+| **Follow** | links trail behind a **leader** shape through time: each link sits where the leader was a moment earlier. Animate the leader (keys, modulators, effectors) for snakes, tentacles and comet tails. The links are the shapes wired into **shapes** (several are taken in turn). | **count**, **delay** (seconds between links), **smoothing** (rounder, lazier paths), **align to motion** (turn links along their direction of travel), **turn with leader**, **taper** (size of the last link), **tail opacity**, plus its own Transform and opacity |
+| **Connect** | lines through the wired shapes (one point per copy, so wire a Duplicator into it). The shapes stay as they are: Connect draws over them. | **mode**: *line through them* (in copy order; **closed**, **smooth** with **tension**), *plexus* (lines between neighbours closer than **max distance**, at most **max links** each, nearest first), *lines to a point* (a ray from every shape to **target**). **fade by distance** makes longer lines fainter. Stroke settings set the line's look. |
+
+When a shape is selected, adding a **Follow** wraps it and makes it the leader as well: the shape is then both the link and the thing being followed. Rewire **leader** to another shape to have the links follow that instead. Adding a **Connect** while a shape or Duplicator is selected draws lines through it.
+
+Follow reads the leader at past moments, so it is exact when you scrub: no simulation, the same at every frame.
+
 ## Effectors
 
 Effectors are like Cavalry's behaviours. Each copy gets its own **value** from an effector: a noise, a wave, a random number, a staggered ramp, the music… That value then drives the effector's amounts. Wire effectors into a Duplicator's or a Group 2D's **effectors** input. Several effectors apply in **wire order**, each one on top of the result of the ones before it.

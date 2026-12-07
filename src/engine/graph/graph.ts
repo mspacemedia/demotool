@@ -7,7 +7,7 @@ import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
-import { duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, render2dParams, style2d, transform2d } from '../shape2d/params';
+import { connectParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
@@ -996,6 +996,36 @@ Object.assign(NODE_TYPES, {
     params: [...duplicatorParams(), ...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
   },
 } satisfies Record<string, NodeTypeDef>);
+
+// shape modifiers (shape2d/modifiers.ts): shapes in, changed shapes out
+const MODIFIER_LABELS: Record<string, string> = {
+  trimPath: 'Trim path', roundCorners: 'Round corners', offsetPath: 'Offset path', outlineStroke: 'Outline stroke', boolean2d: 'Boolean', resample2d: 'Resample', warp2d: 'Warp',
+};
+for (const [type, params] of Object.entries(MODIFIER_PARAMS)) {
+  const inputs: Record<string, PortDef> = { shapes: { type: 'shape', multi: true } };
+  // a Boolean's result is one new shape in Render 2D space, placed by its own transform
+  const own = type === 'boolean2d' ? [...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })] : [];
+  if (type === 'boolean2d') inputs.b = { type: 'shape', multi: true };
+  NODE_TYPES[type] = { type, label: MODIFIER_LABELS[type], category: '2d', inputs, outputs: { shape: 'shape' }, params: [...params, ...own] };
+}
+// chains (shape2d/chains.ts)
+NODE_TYPES.follow2d = {
+  type: 'follow2d',
+  label: 'Follow (chain)',
+  category: '2d',
+  // shapes: the links (several = taken in turn); leader: the shape they trail behind
+  inputs: { shapes: { type: 'shape', multi: true }, leader: { type: 'shape' } },
+  outputs: { shape: 'shape' },
+  params: [...followParams(), ...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
+};
+NODE_TYPES.connect2d = {
+  type: 'connect2d',
+  label: 'Connect',
+  category: '2d',
+  inputs: { shapes: { type: 'shape', multi: true } },
+  outputs: { shape: 'shape' },
+  params: [...connectParams(), ...transform2d(), ...style2d(false, true)],
+};
 
 // effectors: per-copy animation wired into a Duplicator or Group 2D (shape2d/effectors.ts)
 const EFFECTOR_LABELS: Record<string, string> = {

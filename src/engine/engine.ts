@@ -1180,7 +1180,7 @@ export class Engine {
           }
           return { pts, closed: ref.closed } satisfies Path2;
         },
-      }, { text: textPaths });
+      }, { text: textPaths, t: ctx.keyT ?? ctx.local });
     } finally {
       this.evaluatingShapes.delete(node.id);
     }

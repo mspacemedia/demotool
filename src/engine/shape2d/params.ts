@@ -4,6 +4,8 @@ import { param, type ParamSpec } from '../paramSpec';
 import { DISTRIBUTIONS } from './distribute';
 import { BEAT_EVERY, EASES, EFFECT_MODES, NOISE_BY, STAGGER_ORDERS, WAVES } from './effectors';
 import { BLENDS_2D, CAPS, JOINS } from './types';
+import { BOOLEAN_OPS, OFFSET_JOINS, TRIM_MODES, WARP_MODES } from './modifiers';
+import { CONNECT_MODES } from './chains';
 
 const deg = { unit: '°' };
 const px = { unit: 'px' };
@@ -173,6 +175,62 @@ export const EFFECTOR_DEFAULTS: Record<string, EffectorDefaults> = {
   effBeat: { scaleBy: [0.6, 0.6] },
   effSignal: { scaleBy: [1, 1] },
 };
+
+/** Each shape modifier's own params (all have an on/off switch to compare with and without). */
+const enabled = () => param('enabled', 'float', 1, { toggle: true, label: 'on', tooltip: 'Off passes the shapes through unchanged' });
+export const MODIFIER_PARAMS: Record<string, ParamSpec[]> = {
+  trimPath: [
+    enabled(),
+    param('trimStart', 'float', 0, { min: 0, max: 1, header: 'Trim', label: 'start' }),
+    param('trimEnd', 'float', 1, { min: 0, max: 1, label: 'end', tooltip: 'Animate from 0 to 1 to draw the outline on' }),
+    param('trimOffset', 'float', 0, { min: -4, max: 4, label: 'offset', tooltip: 'Slide the visible part round (closed outlines wrap): animate it for a running line' }),
+    param('trimMode', 'int', 0, { options: TRIM_MODES, label: 'paths', tooltip: 'All paths as one: letters are drawn on one after another' }),
+  ],
+  roundCorners: [enabled(), param('radius', 'float', 20, { min: 0, max: 500, ...px, header: 'Round corners' })],
+  offsetPath: [
+    enabled(),
+    param('amount', 'float', 10, { min: -200, max: 200, ...px, header: 'Offset', tooltip: 'Grow the outline (negative: shrink it)' }),
+    param('join', 'int', 1, { options: OFFSET_JOINS, tooltip: 'Shape of the grown corners' }),
+  ],
+  outlineStroke: [enabled()],
+  boolean2d: [enabled(), param('op', 'int', 0, { options: BOOLEAN_OPS, header: 'Boolean', label: 'operation', tooltip: "Combines everything in 'shapes' (A) with everything in 'b' (B). The result has A's first shape's look" })],
+  resample2d: [enabled(), param('spacing', 'float', 10, { min: 1, max: 200, ...px, header: 'Resample', tooltip: 'Distance between the new points (big = a low-poly look)' })],
+  warp2d: [
+    enabled(),
+    param('warpMode', 'int', 0, { options: WARP_MODES, header: 'Warp', label: 'mode' }),
+    param('amount', 'float', 20, { min: -500, max: 500, tooltip: 'Wave / Noise: how far points move (px). Twist: degrees at the radius. Bulge: % at the centre' }),
+    param('wavelength', 'float', 150, { min: 2, max: 2000, ...px, tooltip: 'Wave: length of a wave. Noise: size of the patches' }),
+    param('speed', 'float', 1, { min: -10, max: 10, tooltip: 'Waves (or noise changes) per second' }),
+    param('phase', 'float', 0, { min: -4, max: 4 }),
+    param('direction', 'float', 0, { min: -360, max: 360, ...deg, tooltip: 'Wave: the direction it travels' }),
+    param('warpRadius', 'float', 300, { min: 1, max: 2000, ...px, label: 'radius', tooltip: 'Twist / Bulge: how far from the centre it reaches' }),
+    param('detail', 'float', 8, { min: 2, max: 100, ...px, tooltip: 'Straight edges are split into pieces this long so they can bend' }),
+    param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+  ],
+};
+
+/** Follow: copies trail behind a leader shape through time. */
+export const followParams = (): ParamSpec[] => [
+  param('count', 'int', 20, { min: 1, max: 500, step: 1, header: 'Follow', tooltip: 'Number of links' }),
+  param('delay', 'float', 0.05, { min: 0, max: 1, unit: 's', tooltip: "Each link is where the leader was this much earlier than the link before" }),
+  param('smoothing', 'float', 0, { min: 0, max: 2, unit: 's', tooltip: 'Average the path over this long: rounder, lazier motion' }),
+  param('alignMotion', 'float', 1, { toggle: true, label: 'align to motion', tooltip: 'Turn each link along its direction of travel' }),
+  param('followTurn', 'float', 0, { toggle: true, label: 'turn with leader', tooltip: "Add the leader's own rotation" }),
+  param('taper', 'float', 0.3, { min: 0, max: 2, tooltip: 'Size of the last link (1 = all the same)' }),
+  param('fadeTail', 'float', 0.5, { min: 0, max: 1, label: 'tail opacity', tooltip: 'Opacity of the last link' }),
+];
+
+/** Connect: lines through the wired shapes. */
+export const connectParams = (): ParamSpec[] => [
+  param('connectMode', 'int', 0, { options: CONNECT_MODES, header: 'Connect', label: 'mode', tooltip: "Line: one line through the shapes in order. Plexus: lines between neighbours closer than the max distance. Lines to a point: a ray from every shape to the target" }),
+  param('closed', 'float', 0, { toggle: true, tooltip: 'Line: join the last shape back to the first' }),
+  param('smooth', 'float', 0, { toggle: true, tooltip: 'Line: a smooth curve instead of straight segments' }),
+  param('tension', 'float', 0.5, { min: 0, max: 1, tooltip: 'Smooth line: how tightly it bends at the shapes' }),
+  param('maxDistance', 'float', 160, { min: 1, max: 2000, ...px, label: 'max distance', tooltip: 'Plexus: only neighbours this close are joined. Lines to a point: farther shapes get no ray (with fade by distance)' }),
+  param('maxLinks', 'int', 4, { min: 1, max: 20, step: 1, label: 'max links', tooltip: 'Plexus: lines per shape at most (the nearest win)' }),
+  param('fadeDistance', 'float', 1, { toggle: true, label: 'fade by distance', tooltip: 'Plexus / rays: longer lines are fainter' }),
+  param('target', 'vec2', [0, 0], { min: -1500, max: 1500, ...px, tooltip: 'Lines to a point: where the rays meet' }),
+];
 
 export const ANTIALIAS = ['Off', '4×', '8×'];
 

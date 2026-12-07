@@ -78,7 +78,10 @@ function wireGeometry(scene: Scene, prevId: string | null, type: string) {
   wireObject(fresh, id, type);
 }
 /** 2D shapes: into the selected Group / Duplicator, else the scene's Render 2D; a selected shape goes into a new Group / Duplicator. */
-const SHAPE_NODES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator']);
+/** Nodes that put out 2D shapes; wrappers take a selected shape's place (Group, Duplicator, modifiers, Follow). */
+const isShapeNode = (type: string) => NODE_TYPES[type]?.outputs.shape === 'shape';
+const SHAPE_NODES = { has: isShapeNode };
+const WRAPPERS = new Set(['group2d', 'duplicator', 'trimPath', 'roundCorners', 'offsetPath', 'outlineStroke', 'boolean2d', 'resample2d', 'warp2d', 'follow2d']);
 const EFFECTORS = new Set(['effNoise', 'effOscillator', 'effRandom', 'effStagger', 'effStep', 'effLookAt', 'effSpring', 'effSpectrum', 'effBeat', 'effSignal']);
 function wireShape(scene: Scene, prevId: string | null, type: string) {
   const st = useEditor.getState();
@@ -106,7 +109,14 @@ function wireShape(scene: Scene, prevId: string | null, type: string) {
     return;
   }
   if (!SHAPE_NODES.has(type)) return;
-  if (prev && (type === 'group2d' || type === 'duplicator') && SHAPE_NODES.has(prev.type)) {
+  if (prev && type === 'connect2d' && SHAPE_NODES.has(prev.type)) {
+    // lines through the selected shapes, drawn on top of them (they stay where they are)
+    st.connectPorts(scene.id, prev.id, 'shape', id, 'shapes');
+    const r2d = fresh.graph.nodes.find((n) => n.type === 'render2d');
+    if (r2d) st.connectPorts(scene.id, id, 'shape', r2d.id, 'shapes');
+    return;
+  }
+  if (prev && WRAPPERS.has(type) && SHAPE_NODES.has(prev.type)) {
     // wrap the selected shape: it moves into the new node, which takes its place
     const outs = fresh.graph.edges.filter((e) => e.from === prev.id && e.fromPort === 'shape');
     for (const e of outs) {
@@ -114,6 +124,8 @@ function wireShape(scene: Scene, prevId: string | null, type: string) {
       st.connectPorts(scene.id, id, 'shape', e.to, e.toPort);
     }
     st.connectPorts(scene.id, prev.id, 'shape', id, 'shapes');
+    // Follow: the shape is the leader too (animate it, the links trail behind)
+    if (type === 'follow2d') st.connectPorts(scene.id, prev.id, 'shape', id, 'leader');
     if (!outs.length) {
       const r2d = fresh.graph.nodes.find((n) => n.type === 'render2d');
       if (r2d) st.connectPorts(scene.id, id, 'shape', r2d.id, 'shapes');
@@ -143,7 +155,7 @@ function wireField(scene: Scene, prevId: string | null) {
 }
 
 const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b', effector: '#ffcf6b' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;

@@ -48,7 +48,7 @@ const FX_GROUP: Record<string, string> = {
   dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '2D', '2D effectors', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '2D', '2D modifiers', '2D chains', '2D effectors', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -158,6 +158,15 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:textShape', '2D', 'Text shape', 'Text as vector outlines: fill, gradient, stroke; copy it with a Duplicator', 'A', NODE_ICON.d2);
   node('type:group2d', '2D', 'Group 2D', 'Move, turn, scale and fade several shapes together', '⧉', NODE_ICON.d2);
   node('type:duplicator', '2D', 'Duplicator', 'Copies of shapes on a grid, line, circle, path, random or inside a shape, with steps, jitter and a reveal', '⁂', NODE_ICON.d2);
+  node('type:trimPath', '2D modifiers', 'Trim path', 'Draw an outline on (or off), run a line round it; letters one after another', '✂', NODE_ICON.d2);
+  node('type:roundCorners', '2D modifiers', 'Round corners', 'Round every corner of the wired shapes', '◜', NODE_ICON.d2);
+  node('type:offsetPath', '2D modifiers', 'Offset path', 'Grow or shrink outlines (bold text, inner shapes)', '◎', NODE_ICON.d2);
+  node('type:outlineStroke', '2D modifiers', 'Outline stroke', 'The stroke as a filled shape (to cut, combine or offset it)', '▢', NODE_ICON.d2);
+  node('type:boolean2d', '2D modifiers', 'Boolean', 'Union, subtract, intersect or exclude two sets of shapes', '◑', NODE_ICON.d2);
+  node('type:resample2d', '2D modifiers', 'Resample', 'Evenly spaced points along outlines (low-poly look, or before a warp)', '⁘', NODE_ICON.d2);
+  node('type:warp2d', '2D modifiers', 'Warp', 'Bend outlines with a travelling wave, noise, a twist or a bulge', '≋', NODE_ICON.d2);
+  node('type:follow2d', '2D chains', 'Follow', 'Links that trail behind an animated leader shape: snakes, tentacles, comet tails', '⋯', NODE_ICON.d2);
+  node('type:connect2d', '2D chains', 'Connect', 'Lines through shapes: one line in order, a plexus between neighbours, or rays to a point', '⋰', NODE_ICON.d2);
   node('type:effStagger', '2D effectors', 'Stagger', 'Copies arrive one after another: fly in, grow, fade in (and out again), in any order, with overshoot or bounce', '⋰', NODE_ICON.d2);
   node('type:effNoise', '2D effectors', 'Noise', 'Smooth random wander of position, turn, scale or colour, by position or copy number', '≈', NODE_ICON.d2);
   node('type:effOscillator', '2D effectors', 'Oscillator', 'A wave running along the copies: sine, triangle, saw or square, or circles', '∿', NODE_ICON.d2);
