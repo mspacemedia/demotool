@@ -185,6 +185,18 @@ describe('2D physics simulation', () => {
     expect(rebound(0.95)).toBeGreaterThan(rebound(0) + 100);
   });
 
+  it('broken values (NaN points or transforms) are left out instead of crashing the physics engine', () => {
+    const sim = new PhysicsSim2D(RAPIER);
+    const b = ball(0, 200);
+    const nanPoints: Shape2 = { ...b, paths: b.paths.map((p) => ({ ...p, pts: p.pts.map((v, i) => (i % 7 === 0 ? NaN : v)) })) };
+    const nanXf: Shape2 = { ...ball(100, 200), xf: [NaN, 0, 0, 1, 100, 200] };
+    const allNaN: Shape2 = { ...b, paths: b.paths.map((p) => ({ ...p, closed: false, pts: p.pts.map(() => NaN) })) };
+    const h = host(() => [nanPoints, nanXf, allNaN, ball(-200, 200)], { floor: [0], sides: [0] });
+    const poses = sim.posesAt(1, 'nan', still, h)!;
+    expect(Array.from(poses).every(Number.isFinite)).toBe(true);
+    sim.dispose();
+  });
+
   it('obstacles stop falling bodies', () => {
     const sim = new PhysicsSim2D(RAPIER);
     const shelf: Shape2 = { ...ball(0, 0), paths: [rectPath(400, 20, 0)], xf: [1, 0, 0, 1, 0, -100] };

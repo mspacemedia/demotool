@@ -93,7 +93,11 @@ const scaled = (S: [number, number, number, number], x: number, y: number): [num
 export function colliderDescs(RAP: Rapier2D, s: Shape2, S: [number, number, number, number], dynamic: boolean, mode: number): R.ColliderDesc[] {
   const paths = s.paths.map((p) => {
     const pts: number[] = [];
-    for (let i = 0; i < p.pts.length; i += 2) pts.push(...scaled(S, p.pts[i], p.pts[i + 1]));
+    for (let i = 0; i < p.pts.length; i += 2) {
+      const q = scaled(S, p.pts[i], p.pts[i + 1]);
+      // a broken point (NaN from a bad value upstream) would crash the physics engine: leave it out
+      if (Number.isFinite(q[0]) && Number.isFinite(q[1])) pts.push(q[0], q[1]);
+    }
     return { pts, closed: p.closed };
   });
   const all = paths.flatMap((p) => p.pts);
@@ -275,6 +279,7 @@ export class PhysicsSim2D {
       // a Body 2D node's own settings, else the node's
       const m = s.body?.material;
       const { x, y, angle, S } = decompose(s.xf);
+      if (![x, y, angle, ...S].every(Number.isFinite)) return; // a broken transform: no body
       const descs = colliderDescs(RAP, s, S, dynamic, m ? m.collider : mode);
       if (!descs.length) return;
       const desc = dynamic ? RAP.RigidBodyDesc.dynamic() : RAP.RigidBodyDesc.fixed();
@@ -339,6 +344,7 @@ export class PhysicsSim2D {
     const obstacles = host.obstaclesAt(this.start);
     obstacles.forEach((s, i) => {
       const { x, y, angle, S } = decompose(s.xf);
+      if (![x, y, angle, ...S].every(Number.isFinite)) return; // a broken transform: no body
       const descs = colliderDescs(RAP, s, S, false, 0);
       if (!descs.length) return;
       const desc = this.flags.obstaclesMove ? RAP.RigidBodyDesc.kinematicPositionBased() : RAP.RigidBodyDesc.fixed();
