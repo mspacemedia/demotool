@@ -2,6 +2,8 @@
 // Terrain. The meshes rebuild only when something that shapes them changes (a param, or a wired spline moving).
 import * as THREE from 'three';
 import { pointCount } from '../../graph/points';
+import type { Shape2 } from '../../shape2d/types';
+import { extrudeShapes } from './extrude2d';
 import type { ParamValues } from '../../project';
 import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
@@ -152,6 +154,17 @@ export class SweepRuntime extends GeneratedRuntime {
         return g;
       },
     };
+  }
+}
+
+/** Extrude 2D: the wired 2D shapes as a 3D mesh. */
+export class Extrude2DRuntime extends GeneratedRuntime {
+  shapes: Shape2[] = [];
+  protected shape(p: ParamValues): { key: string; build: () => THREE.BufferGeometry } {
+    const opts = { unitScale: f1(p, 'unitScale', 100), depth: f1(p, 'depth', 0.3), bevel: f1(p, 'bevel', 0), bevelSegments: f1(p, 'bevelSegments', 2), shapeColours: f1(p, 'shapeColours', 1) >= 0.5 };
+    const shapes = this.shapes;
+    const parts = shapes.map((s) => `${s.key}|${s.xf.map((v) => v.toFixed(3)).join(',')}|${s.fill ? s.fill.a.map((v) => v.toFixed(3)).join(',') : '-'}|${s.stroke ? `${s.stroke.a.slice(0, 3).map((v) => v.toFixed(3))}:${s.strokeStyle.width}` : '-'}|${s.opacity > 0 ? 1 : 0}`);
+    return { key: JSON.stringify([opts, parts]), build: () => extrudeShapes(shapes, opts) };
   }
 }
 

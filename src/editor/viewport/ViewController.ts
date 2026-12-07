@@ -9,6 +9,7 @@ import type { GraphNode, ParamValues, Project } from '../../engine/project';
 import { keyTimeNow } from '../keyTime';
 import { canvas, engine, transport } from '../runtime';
 import { beginGesture, endGesture, useEditor } from '../store/store';
+import { Gizmo2D } from './Gizmo2D';
 import { PathEditor, type PathTool } from './PathEditor';
 
 export type Tool = 'translate' | 'rotate' | 'scale';
@@ -31,7 +32,7 @@ export interface ViewUi {
 const DEG = Math.PI / 180;
 const AXES: Record<'x' | 'y' | 'z', THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const AXIS_COLOR = { x: 0xff4060, y: 0x80e040, z: 0x4090ff };
-const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles', 'field', 'spline', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth']);
+const TRANSFORMABLE = new Set(['mesh', 'text', 'model', 'light', 'camera', 'array', 'particles', 'field', 'spline', 'sweep', 'extrude2d', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth']);
 
 interface Modal {
   op: 'G' | 'R' | 'S';
@@ -63,6 +64,7 @@ const isTextEntry = (el: Element | null) =>
 export class ViewController {
   readonly ui: ViewUi = { mode: 'camera', tool: 'translate', space: 'world', grid: true, status: '', has3D: false, hasCamera: false, has2D: false, pathTool: 'edit' };
   readonly paths: PathEditor;
+  private gizmo2d: Gizmo2D;
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
   /** Shift+A menu requests (the React side shows the menu) */
   onAddMenu: ((x: number, y: number) => void) | null = null;
@@ -130,6 +132,7 @@ export class ViewController {
     this.svg.appendChild(this.guide);
     this.svg.style.display = 'none';
     el.appendChild(this.svg);
+    this.gizmo2d = new Gizmo2D(el);
     this.paths = new PathEditor(el, (pathTool) => this.emit({ pathTool }), () => this.setMode('free'));
 
     const on = (t: EventTarget, type: string, fn: (e: Event) => void, opts?: AddEventListenerOptions) => {
@@ -143,7 +146,7 @@ export class ViewController {
     on(el, 'pointerleave', () => (this.hovered = false));
     on(el, 'dblclick', (e) => {
       const m = this.px(e as MouseEvent);
-      if (!this.modal && this.paths.onDouble(m.x, m.y)) e.preventDefault();
+      if (!this.modal && (this.paths.onDouble(m.x, m.y) || (this.paths.tool === 'edit' && this.gizmo2d.onDouble(m.x, m.y)))) e.preventDefault();
     });
     on(el, 'wheel', (e) => this.onWheel(e as WheelEvent), { passive: false });
     on(el, 'contextmenu', (e) => e.preventDefault());
@@ -158,6 +161,7 @@ export class ViewController {
     this.tc.dispose();
     this.svg.remove();
     this.paths.dispose();
+    this.gizmo2d.dispose();
     engine.editorView = null;
   }
 
@@ -243,7 +247,8 @@ export class ViewController {
     const cam = engine.lastCamera;
     const camId = this.sceneCameraId();
     this.paths.frame();
-    this.emit({ has3D: !!cam, hasCamera: !!camId, has2D: this.paths.has2D(), ...(this.modal ? {} : { status: this.paths.status() }) });
+    this.gizmo2d.frame(this.paths.tool !== 'edit');
+    this.emit({ has3D: !!cam, hasCamera: !!camId, has2D: this.paths.has2D(), ...(this.modal ? {} : { status: this.gizmo2d.status || this.paths.status() }) });
     const st = useEditor.getState();
     const sel = st.selectedNodeId;
     const f = sel ? findNode(st.project, sel) : null;
@@ -427,7 +432,7 @@ export class ViewController {
       else this.cancelModal();
       return;
     }
-    if (e.button !== 1 && this.paths.onDown(e, this.mouse.x, this.mouse.y)) {
+    if (e.button !== 1 && (this.paths.onDown(e, this.mouse.x, this.mouse.y) || (this.paths.tool === 'edit' && this.gizmo2d.onDown(e, this.mouse.x, this.mouse.y)))) {
       e.preventDefault();
       return;
     }
@@ -453,7 +458,7 @@ export class ViewController {
       this.updateModal();
       return;
     }
-    if (!this.nav && this.paths.onMove(e, m.x, m.y)) return;
+    if (!this.nav && (this.gizmo2d.onMove(e, m.x, m.y) || this.paths.onMove(e, m.x, m.y))) return;
     if (!this.nav) return;
     const n = this.nav;
     const dx = m.x - n.last.x;
@@ -472,7 +477,7 @@ export class ViewController {
   }
 
   private onUp(e: PointerEvent) {
-    if (this.paths.onUp(e)) return;
+    if (this.paths.onUp(e) || this.gizmo2d.onUp(e)) return;
     if (this.nav) {
       this.nav = null;
       if (this.el.hasPointerCapture(e.pointerId)) this.el.releasePointerCapture(e.pointerId);

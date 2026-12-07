@@ -1,4 +1,5 @@
 import { POINT_LISTS, pointCount } from '../../engine/graph/points';
+import { canConvert, CONVERTIBLE } from '../../engine/shape2d/convert';
 import { createContext, Fragment, useContext, useEffect, useState } from 'react';
 import { BUILTIN_FONTS, DEFAULT_FONT } from '../../engine/render/text';
 import { TrackerFilter } from './TrackerFilter';
@@ -513,6 +514,16 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
       {node.type === 'shader' && <ChannelsEditor project={project} scope={scope} node={node} />}
       {isSignalType(node.type) && <SignalPanel project={project} scope={scope} node={node} />}
       {(node.type === 'spline' || node.type === 'path2d') && <SplinePoints node={node} />}
+      {CONVERTIBLE.has(node.type) && (
+        <div className="form">
+          <label title="Replace this shape with a Path of the same outline, so you can edit its points one by one in the viewport. Its look, place and their keys carry over; its own shape settings (size, radius…) go">Edit points</label>
+          <span>
+            <button disabled={!canConvert(node.type, node.params)} title={canConvert(node.type, node.params) ? 'Convert to an editable Path' : 'A shape with a hole is two paths: it can’t become one Path'} onClick={() => useEditor.getState().convertToPath(node.id)}>
+              Convert to path
+            </button>
+          </span>
+        </div>
+      )}
       {engine.nodeNote(node.id) && <p className="muted small">{engine.nodeNote(node.id)}</p>}
     </>
   );

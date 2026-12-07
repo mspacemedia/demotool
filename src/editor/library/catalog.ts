@@ -187,6 +187,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
   node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
   node('type:spline', '3D', 'Spline', 'A path through points: for Sweep, Lathe, camera flights and Follow path, or drawn as a glowing line. Select it to edit its points in the viewport', '∿', NODE_ICON.d3);
+  node('type:extrude2d', '3D', 'Extrude 2D', 'Makes 2D shapes (Path, Text shape, Duplicator…) solid 3D objects: wire a 2D node into it', '⬓', NODE_ICON.d3);
   node('type:followPath', '3D', 'Follow path', 'Moves an object along a Spline, facing where it goes: wraps the selected object', '⤳', NODE_ICON.d3);
   node('type:sweep', '3D', 'Sweep', 'A tube, ribbon or bar along a spline: twist, taper, grow it along the path', '⌇', NODE_ICON.d3);
   node('type:lathe', '3D', 'Lathe', 'Vases, bowls and goblets: an outline turned around an axis', '⚱', NODE_ICON.d3);

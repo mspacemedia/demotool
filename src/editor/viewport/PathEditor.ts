@@ -347,15 +347,12 @@ export class PathEditor {
       return true;
     }
     if (this.tool === 'pen') return this.penDown(e, tg, x, y);
-    if (!tg) return e.altKey ? false : this.pick2D(x, y);
+    if (!tg) return false;
     const h = this.hit(tg, x, y);
-    if (!h) {
-      if (this.sel.size && !e.altKey) this.sel.clear();
+    // off the points (the line included): the 2D gizmo or the 3D view take the click
+    if (!h || h.kind === 'curve') {
+      if (this.sel.size && !e.altKey && !e.shiftKey) this.sel.clear();
       return false;
-    }
-    if (h.kind === 'curve') {
-      if (!e.shiftKey) this.sel.clear();
-      return true;
     }
     this.el.setPointerCapture(e.pointerId);
     beginGesture();
@@ -533,30 +530,6 @@ export class PathEditor {
     this.drag = null;
     this.values = {};
     this.modes = null;
-  }
-
-  /** Edit mode, nothing selected to edit: a click on a Path 2D's line selects it. */
-  private pick2D(x: number, y: number): boolean {
-    const view = engine.frame2DView;
-    if (!view) return false;
-    const st = useEditor.getState();
-    const sc = st.project.scenes.find((s) => s.id === engine.lastFrame.sceneId);
-    if (!sc) return false;
-    for (const node of [...sc.graph.nodes].reverse()) {
-      if (node.type !== 'path2d') continue;
-      const xf = engine.frameShapeXf.get(node.id);
-      const p = engine.frameParams.get(node.id);
-      if (!xf || !p) continue;
-      const pts: BezierPoint[] = [];
-      for (let i = 1; i <= pointCount(node); i++) pts.push({ a: (p[`pt${i}`] ?? [0, 0]) as V2, hin: (p[`hin${i}`] ?? [0, 0]) as V2, hout: (p[`hout${i}`] ?? [0, 0]) as V2 });
-      const toPx = this.px2D(view, xf);
-      const near = nearestOnPath(pts, (p.closed?.[0] ?? 0) >= 0.5, x, y, toPx);
-      if (near && near.dist < HIT) {
-        st.selectNode(node.id);
-        return true;
-      }
-    }
-    return false;
   }
 
   // ---------- pen ----------

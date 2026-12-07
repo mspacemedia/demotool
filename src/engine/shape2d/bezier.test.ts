@@ -77,3 +77,40 @@ describe('Bezier paths', () => {
     expect(wired[0].paths[0].pts).toEqual([0, 0, 1, 1]);
   });
 });
+
+describe('Convert to path', () => {
+  it('keeps a rectangle as four corners and smooths a circle into few points', async () => {
+    const { polylineToBezier } = await import('./bezier');
+    const { rectPath, ellipsePaths } = await import('./geom');
+    const rect = polylineToBezier(rectPath(200, 100, 0).pts, true);
+    expect(rect.points).toHaveLength(4);
+    expect(rect.points.every((p) => p.hin[0] === 0 && p.hout[1] === 0)).toBe(true);
+    const ring = ellipsePaths(100, 100, 0, 90, 0)[0];
+    const pie = polylineToBezier(ring.pts, ring.closed);
+    expect(pie.points.length).toBeLessThan(12);
+    // the arc stays round: its middle point is about 100 from the centre
+    const flat = flattenBezier(pie.points, true).pts;
+    let far = 0;
+    for (let i = 0; i < flat.length; i += 2) far = Math.max(far, Math.hypot(flat[i], flat[i + 1]));
+    expect(far).toBeGreaterThan(97);
+    expect(far).toBeLessThan(103);
+  });
+});
+
+describe('Convert to path node', () => {
+  it('swaps a star for a Path with the same id, look and keys', async () => {
+    const { convertToPath } = await import('./convert');
+    const star = makeNode('star2d');
+    star.params.fillColor = [0, 1, 0];
+    const p = { automation: { [`s/${star.id}/rotation/0`]: { keys: [] }, [`s/${star.id}/points/0`]: { keys: [] } }, scenes: [] } as unknown as import('../project').Project;
+    const scene = { id: 's', name: 's', graph: { nodes: [star], edges: [] } };
+    expect(convertToPath(p, scene, star.id)).toBe(true);
+    const path = scene.graph.nodes[0];
+    expect(path.type).toBe('path2d');
+    expect(path.id).toBe(star.id);
+    expect(path.data.pointCount).toBe(10);
+    expect(path.params.fillColor).toEqual([0, 1, 0]);
+    expect(path.params.closed).toEqual([1]);
+    expect(Object.keys(p.automation)).toEqual([`s/${star.id}/rotation/0`]);
+  });
+});

@@ -8,6 +8,7 @@ import type { ParamSpec } from '../../engine/paramSpec';
 import * as ops from '../../engine/graph/ops';
 import * as links from '../../engine/graph/links';
 import * as points from '../../engine/graph/points';
+import { convertToPath } from '../../engine/shape2d/convert';
 import type { Scene } from '../../engine/project';
 import { MASTER_SCOPE, newId, paramPath, timelineEnd, type AssetRef, type Clip, type Curve, type GraphNode, type Project } from '../../engine/project';
 import type { AudioClip } from '../../engine/audioMix';
@@ -70,6 +71,8 @@ export interface EditorState {
   insertPoint(nodeId: string, at: number, values: number[][], mode?: number): void;
   removePoint(nodeId: string, at: number): void;
   reversePoints(nodeId: string): void;
+  /** replace a Rectangle / Ellipse / Polygon / Star / Line with a Path 2D of the same outline (keeps id, wires, look) */
+  convertToPath(nodeId: string): void;
   connectPorts(sceneId: string, from: string, fromPort: string, to: string, toPort: string): void;
   disconnectEdge(sceneId: string, edgeId: string): void;
   tidyGraph(sceneId: string): void;
@@ -408,6 +411,11 @@ export const useEditor = create<EditorState>()(
         edit('', (p) => {
           const f = findNode(p as Project, nodeId);
           if (f) points.removePoint(p as Project, f.sceneId, f.node as GraphNode, at);
+        }),
+      convertToPath: (nodeId) =>
+        edit('', (p) => {
+          const sc = p.scenes.find((x) => x.graph.nodes.some((n) => n.id === nodeId));
+          if (sc) convertToPath(p as Project, sc as Scene, nodeId);
         }),
       reversePoints: (nodeId) =>
         edit('', (p) => {

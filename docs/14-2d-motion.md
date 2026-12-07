@@ -55,6 +55,18 @@ Every shape has the same **Transform** and **style** groups:
 
 Fills use the even-odd rule: a path inside another one is a hole.
 
+## Moving shapes in the Viewport
+Click a shape in the Viewport to select it. A click picks what is wired into the Render 2D, so a click on one copy of a Duplicator selects the Duplicator. **Ctrl+click** or double-click picks the shape node inside it (the Rectangle the Duplicator copies, a Path inside a Group). The selection shows a box:
+
+| Do | To |
+|---|---|
+| Drag the shape (or anything in the box) | Move it (changes its **position**) |
+| Drag a corner | Scale it about its position |
+| Drag the round knob | Turn it about its position |
+| Hold **Ctrl** | Snap: 10 px, 0.1 of the scale, 15° |
+
+Like every edit, a drag sets a key at the playhead when the param is animated. Moving a shape inside a Group or Duplicator moves it in that node's space, so all its copies move together.
+
 ## Drawing paths
 The Viewport has path tools next to the gizmo buttons: **⬚** edit, **✒** pen (**P**) and **✎** pencil (**Shift+P**). They work on the Render 2D the Viewport shows.
 
@@ -73,6 +85,8 @@ The Viewport has path tools next to the gizmo buttons: **⬚** edit, **✒** pen
 | Double-click the line | Add a point there, keeping the curve's shape |
 | **Delete** / **X** | Remove the selected points |
 | Hold **Ctrl** | Snap to a 10 px grid |
+
+**Convert to path.** A Rectangle, Ellipse, Polygon, Star or Line has a **Convert to path** button in the Inspector. It turns the node into a Path with the same outline, in place: the wires, look, transform and their keys stay, and its points become editable. Sharp corners stay corners and curves get smooth points (a full ellipse becomes four). Its own shape settings (size, radius, points…) go, so convert when the shape is how you want it. An ellipse with a hole is two outlines and can't be converted.
 
 Edits are one undo step each, and like the 3D gizmos they set a key at the playhead when the point is already animated, so you can morph a path by moving the playhead and dragging. The Inspector's **Points** row adds or removes the last point and **⇄** reverses the path's direction (handy before a Trim path or Along path). Inserting or removing a point keeps the other points' keyframes with them.
 

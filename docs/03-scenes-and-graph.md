@@ -49,7 +49,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **field** (cyan) | a field's shape and effects | Field → Array, Particles, Cloth or Render 3D |
 | **spline** (pink) | a path through points | Spline → Sweep, Lathe, Camera, Follow path or a 2D Path |
 | **value** (yellow) | a control value | LFO → Combine |
-| **shape** (orange) | 2D vector shapes | Rectangle → Duplicator → Render 2D |
+| **shape** (orange) | 2D vector shapes | Rectangle → Duplicator → Render 2D, or into Extrude 2D |
 | **effector** (gold) | per-copy animation | Stagger → Duplicator |
 
 - **Connect:** drag from an output port (right) to an input port (left).
@@ -75,7 +75,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 
 **2D nodes** (orange): Rectangle, Ellipse, Polygon, Star, Line, Path (drawn with the pen), Text shape, Group 2D, Duplicator, the modifiers Trim path, Round corners, Offset path, Outline stroke, Boolean, Resample and Warp, the chains Follow and Connect, the physics nodes Physics 2D, Rope 2D and Pin 2D, and the effectors Stagger, Noise, Oscillator, Random, Steps, Look at, Spring, Spectrum, Beat and Signal. See [2D motion graphics](14-2d-motion.md).
 
-**3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth, Follow path. See [3D scenes](05-3d.md).
+**3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth, Follow path, Extrude 2D (2D shapes made solid). See [3D scenes](05-3d.md).
 
 **Signal nodes** (yellow): control values, not pictures: frequency band, envelope, sample & hold, step sequencer, Euclidean rhythm, LFO, combine, MIDI and OSC input. They drive params through the ∿ modulator (source *Signal node*), and the yellow **value** ports wire signals into Combine. See [signal nodes](08-animation.md#signal-nodes).
 

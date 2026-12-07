@@ -9,7 +9,7 @@ import { ObjectSdf, sdfKey } from './fieldShape';
 import { MirrorRenderer } from './render/mirror';
 import { isSurfaceMesh } from './render/outline';
 import { ParticleColliders } from './render/particleColliders';
-import { FollowPathRuntime, LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
+import { Extrude2DRuntime, FollowPathRuntime, LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
 import { ClothRuntime, FractureRuntime, MetaballRuntime, MorphRuntime, TrailRuntime } from './render/geometry/nodes2';
 import { rangeLevelAt, SPECTRUM_RATE } from './audio';
 import type { ModContext } from './modulation';
@@ -262,6 +262,8 @@ export class Engine {
   /** 2D: where the first shape of each 2D node ended up in the last Render 2D (shape space -> Render 2D space), and that render's camera (Render 2D space -> clip space), for the viewport's path and shape tools */
   readonly frameShapeXf = new Map<string, Affine>();
   frame2DView: THREE.Matrix4 | null = null;
+  /** the shapes of the last Render 2D in drawing order, each with the node wired into the Render 2D it came through */
+  frameShapes2D: { shape: Shape2; layer: string }[] = [];
   /** The camera the last 3D render actually used, and the scene camera it would have used. */
   lastCamera: THREE.PerspectiveCamera | null = null;
   lastSceneCamera: THREE.PerspectiveCamera | null = null;
@@ -448,6 +450,7 @@ export class Engine {
       else if (node.type === 'particles') rt = new ParticleRuntime();
       else if (node.type === 'spline') rt = new SplineRuntime();
       else if (node.type === 'sweep') rt = new SweepRuntime();
+      else if (node.type === 'extrude2d') rt = new Extrude2DRuntime();
       else if (node.type === 'lathe') rt = new LatheRuntime();
       else if (node.type === 'terrain') rt = new TerrainRuntime();
       else if (node.type === 'trail') rt = new TrailRuntime();
@@ -782,6 +785,7 @@ export class Engine {
     this.frameFieldShapes.clear();
       this.frameShapeXf.clear();
       this.frame2DView = null;
+      this.frameShapes2D = [];
       this.lastCamera = this.lastSceneCamera = null;
     }
   }
@@ -992,6 +996,7 @@ export class Engine {
     if (rt instanceof TerrainRuntime) this.feedTerrain(scene, node, rt, params, ctx);
     if (rt instanceof MorphRuntime) (rt.from = this.objectInput(scene, node.id, 'from', ctx)), (rt.to = this.objectInput(scene, node.id, 'to', ctx));
     if (rt instanceof FractureRuntime) rt.source = this.objectInput(scene, node.id, 'object', ctx);
+    if (rt instanceof Extrude2DRuntime) rt.shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat().filter((s) => !s.body?.hidden);
     if (rt instanceof FollowPathRuntime) (rt.source = this.objectInput(scene, node.id, 'object', ctx)), (rt.path = this.splineInput(scene, node.id, 'path', ctx));
     if (rt instanceof TrailRuntime) rt.leaderAt = this.leaderFn(scene, node.id, ctx);
     if (rt instanceof ClothRuntime) {
@@ -1343,9 +1348,17 @@ export class Engine {
     const p = this.params(scene, node, ctx);
     const background = this.inputImage(scene, node.id, 'background', ctx);
     // rope links drawn as a line aren't drawn themselves
-    const shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat().filter((s) => !s.body?.hidden);
+    const lists = this.shapeInputs(scene, node.id, 'shapes', ctx);
+    const shapes = lists.flat().filter((s) => !s.body?.hidden);
     const tex = rt.r2d.render(this.renderer, this.pass, shapes, p, background);
+    // for the viewport's 2D tools: where each node's shapes are, and which wire (layer) they came through
+    const edges = inputEdges(scene.graph, node.id, 'shapes');
+    const drawn: { shape: Shape2; layer: string }[] = [];
+    lists.forEach((list, k) => {
+      for (const s of list) if (!s.body?.hidden) drawn.push({ shape: s, layer: edges[k]?.from ?? '' });
+    });
     for (const s of shapes) if (s.src && !this.frameShapeXf.has(s.src)) this.frameShapeXf.set(s.src, s.xf);
+    this.frameShapes2D = drawn;
     this.frame2DView = rt.r2d.lastView;
     return tex;
   }
@@ -1806,6 +1819,7 @@ export class Engine {
     this.frameFieldShapes.clear();
       this.frameShapeXf.clear();
       this.frame2DView = null;
+      this.frameShapes2D = [];
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();
@@ -2000,6 +2014,7 @@ export class Engine {
     this.frameFieldShapes.clear();
       this.frameShapeXf.clear();
       this.frame2DView = null;
+      this.frameShapes2D = [];
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();

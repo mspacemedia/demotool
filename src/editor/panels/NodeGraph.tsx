@@ -69,6 +69,8 @@ function wireGeometry(scene: Scene, prevId: string | null, type: string) {
   const fresh = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
   const prev = fresh.graph.nodes.find((n) => n.id === prevId);
   if (type === 'followPath' && id) return wireFollowPath(fresh, id, prev);
+  // Extrude 2D: the selected 2D shape goes in (it can stay in its Render 2D too)
+  if (type === 'extrude2d' && id && prev && isShapeNode(prev.type)) st.connectPorts(scene.id, prev.id, 'shape', id, 'shapes');
   if (!id || !prev) return wireObject(fresh, id, type);
   const has = (node: string, port: string) => fresh.graph.edges.some((e) => e.to === node && e.toPort === port);
   if (type === 'spline' && prev.type === 'followPath') st.connectPorts(scene.id, id, 'spline', prev.id, 'path');
@@ -169,7 +171,7 @@ function wireShape(scene: Scene, prevId: string | null, type: string) {
   if (r2d) st.connectPorts(scene.id, id, 'shape', r2d.id, 'shapes');
 }
 function wireObject(scene: Scene, id: string | null, type: string) {
-  if (!id || !['sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth'].includes(type)) return;
+  if (!id || !['sweep', 'extrude2d', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth'].includes(type)) return;
   const r3d = scene.graph.nodes.find((n) => n.type === 'render3d');
   if (r3d) useEditor.getState().connectPorts(scene.id, id, 'object', r3d.id, 'objects');
 }
@@ -187,7 +189,7 @@ function wireField(scene: Scene, prevId: string | null) {
 }
 
 const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b', effector: '#ffcf6b' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '✒', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌', followPath: '⤳' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '✒', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌', followPath: '⤳', extrude2d: '⬓' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;

@@ -156,3 +156,71 @@ export function defaultPathPoint(i: number, n: number): BezierPoint {
   const dy = Math.round(Math.cos(u * Math.PI * 2) * 120 * Math.PI * 2 * (dx / 600));
   return { a: [x, y], hin: i > 0 ? [-Math.round(dx), -dy] : [0, 0], hout: i < n - 1 ? [Math.round(dx), dy] : [0, 0] };
 }
+
+/**
+ * A polyline as Bezier points, for "Convert to path": sharp vertices (turning more than `cornerDeg`) stay
+ * corners, the smooth runs between them are thinned to points with smooth handles.
+ */
+export function polylineToBezier(pts: number[], closed: boolean, tolerance = 1, cornerDeg = 25): { points: BezierPoint[]; modes: number[] } {
+  const n = pts.length / 2;
+  const P = (i: number): V2 => [pts[((i % n) + n) % n * 2], pts[((i % n) + n) % n * 2 + 1]];
+  const turn = (i: number) => {
+    if (!closed && (i === 0 || i === n - 1)) return 180;
+    const a = P(i - 1), b = P(i), c = P(i + 1);
+    const t = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) * (180 / Math.PI);
+  };
+  const corner = Array.from({ length: n }, (_, i) => turn(i) > cornerDeg);
+  // where the runs split: the corners (a smooth loop splits at its start and half way round)
+  let splits = corner.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
+  if (!splits.length) splits = [0, Math.floor(n / 2)];
+  const keep = new Set<number>(splits);
+  const runs: [number, number][] = [];
+  for (let k = 0; k < splits.length; k++) {
+    const a = splits[k];
+    const b = k + 1 < splits.length ? splits[k + 1] : closed ? splits[0] + n : -1;
+    if (b >= 0) runs.push([a, b]);
+  }
+  for (const [a, b] of runs) {
+    const run: V2[] = [];
+    for (let i = a; i <= b; i++) run.push(P(i));
+    const fit = fitStroke(run, tolerance);
+    // map the kept points of the run back to their vertex numbers
+    let j = 0;
+    for (const q of fit) {
+      while (j < run.length && (run[j][0] !== q.a[0] || run[j][1] !== q.a[1])) j++;
+      if (j < run.length) keep.add((a + j) % n);
+    }
+  }
+  const order = [...keep].sort((x, y) => x - y);
+  const pos = order.map((i) => P(i));
+  const m = pos.length;
+  const points: BezierPoint[] = [];
+  const modes: number[] = [];
+  order.forEach((vi, k) => {
+    if (corner[vi]) {
+      points.push({ a: pos[k], hin: [0, 0], hout: [0, 0] });
+      modes.push(POINT_MODE.corner);
+      return;
+    }
+    const prev = closed || k > 0 ? pos[(k - 1 + m) % m] : null;
+    const next = closed || k < m - 1 ? pos[(k + 1) % m] : null;
+    const h = autoHandles(prev, pos[k], next);
+    // next to a corner the curve leaves straight towards it (a rounded rectangle's sides stay straight)
+    const pc = corner[order[(k - 1 + m) % m]], nc = corner[order[(k + 1) % m]];
+    points.push({ a: pos[k], hin: pc ? [0, 0] : h.hin, hout: nc ? [0, 0] : h.hout });
+    modes.push(pc || nc ? POINT_MODE.broken : POINT_MODE.smooth);
+  });
+  return { points, modes };
+}
+
+/** A full ellipse as four smooth Bezier points (the usual 0.5523 handle length). */
+export function ellipseBezier(rx: number, ry: number): BezierPoint[] {
+  const k = 0.5522847498;
+  return [
+    { a: [rx, 0], hin: [0, -ry * k], hout: [0, ry * k] },
+    { a: [0, ry], hin: [rx * k, 0], hout: [-rx * k, 0] },
+    { a: [-rx, 0], hin: [0, ry * k], hout: [0, -ry * k] },
+    { a: [0, -ry], hin: [-rx * k, 0], hout: [rx * k, 0] },
+  ];
+}

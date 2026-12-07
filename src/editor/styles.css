@@ -322,6 +322,8 @@ button.primary:hover { background: #7d5ce8; }
 .vp-paths .pt.first { stroke: #50d070; }
 .vp-paths .pt.sel { fill: #4fc3ff; stroke: #fff; }
 .vp-paths .pt.hover, .vp-paths .knob.hover { stroke: #ffea00; stroke-width: 2; }
+.vp-gizmo2d .box { fill: none; stroke: #ffa040; stroke-width: 1; stroke-dasharray: 3 3; }
+.vp-gizmo2d .corner { fill: #fff; stroke: #ffa040; stroke-width: 1.5; }
 .vp-menu-catch { position: absolute; inset: 0; z-index: 3; }
 .vp-menu { position: absolute; z-index: 4; min-width: 150px; max-height: calc(100% - 8px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); font-size: 12px; }
 .vp-menu .title { font-weight: 600; padding: 2px 6px 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }

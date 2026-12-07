@@ -519,6 +519,34 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       ...physics(),
     ],
   },
+  extrude2d: {
+    type: 'extrude2d',
+    label: 'Extrude 2D',
+    category: '3d',
+    // shapes: 2D shapes (from the 2D nodes) made solid
+    inputs: { shapes: { type: 'shape', multi: true }, image: { type: 'image' } },
+    outputs: { object: 'object' },
+    params: [
+      param('depth', 'float', 0.3, { min: 0, max: 5, header: 'Extrude', tooltip: 'How thick the shapes are' }),
+      param('bevel', 'float', 0, { min: 0, max: 0.5, tooltip: 'Rounded edges (grows the shape a little)' }),
+      param('bevelSegments', 'int', 2, { min: 1, max: 8, step: 1, label: 'bevel steps' }),
+      param('unitScale', 'float', 100, { min: 1, max: 2000, unit: 'px', label: 'pixels per unit', tooltip: 'How many 2D reference pixels make one 3D unit (a 1080 px tall frame is 10.8 units at 100)' }),
+      param('shapeColours', 'float', 1, { toggle: true, label: 'shape colours', tooltip: "Colour each shape with its own fill (or stroke) colour, times the material colour" }),
+      ...transform(),
+      param('color', 'vec3', [1, 1, 1], { color: true, header: 'Material' }),
+      param('metalness', 'float', 0.3, { min: 0, max: 1 }),
+      param('roughness', 'float', 0.4, { min: 0, max: 1 }),
+      mirrorParam(),
+      param('emissive', 'vec3', [0.4, 0.2, 1], { color: true }),
+      param('emissiveIntensity', 'float', 0, { min: 0, max: 20, label: 'glow' }),
+      ...shading(),
+      ...renderStyle(),
+      matte(),
+      ...imageMap(),
+      param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
+      ...physics(),
+    ],
+  },
   lathe: {
     type: 'lathe',
     label: 'Lathe',
@@ -1090,7 +1118,7 @@ for (const [type, own] of Object.entries(EFFECTOR_OWN)) {
 }
 
 /** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
-export const DEFORMABLE = new Set(['mesh', 'text', 'model', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'cloth']);
+export const DEFORMABLE = new Set(['mesh', 'text', 'model', 'sweep', 'extrude2d', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'cloth']);
 
 /** The code a node exposes to the shader editor: fragment GLSL for shaders, vertex deform for 3D objects. */
 export function nodeCode(node: GraphNode): { field: 'code' | 'vertexCode'; code: string } | null {
