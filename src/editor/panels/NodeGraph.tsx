@@ -77,6 +77,38 @@ function wireGeometry(scene: Scene, prevId: string | null, type: string) {
   } else if (prev.type === 'spline' && (type === 'sweep' || type === 'lathe')) st.connectPorts(scene.id, prev.id, 'spline', id, type === 'sweep' ? 'path' : 'profile');
   wireObject(fresh, id, type);
 }
+/** 2D shapes: into the selected Group / Duplicator, else the scene's Render 2D; a selected shape goes into a new Group / Duplicator. */
+const SHAPE_NODES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator']);
+function wireShape(scene: Scene, prevId: string | null, type: string) {
+  const st = useEditor.getState();
+  const id = st.selectedNodeId;
+  if (!id) return;
+  const fresh = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
+  const prev = fresh.graph.nodes.find((n) => n.id === prevId);
+  if (type === 'render2d') {
+    // a new Render 2D takes the shapes that aren't wired anywhere yet
+    for (const n of fresh.graph.nodes) if (SHAPE_NODES.has(n.type) && !fresh.graph.edges.some((e) => e.from === n.id)) st.connectPorts(scene.id, n.id, 'shape', id, 'shapes');
+    return;
+  }
+  if (!SHAPE_NODES.has(type)) return;
+  if (prev && (type === 'group2d' || type === 'duplicator') && SHAPE_NODES.has(prev.type)) {
+    // wrap the selected shape: it moves into the new node, which takes its place
+    const outs = fresh.graph.edges.filter((e) => e.from === prev.id && e.fromPort === 'shape');
+    for (const e of outs) {
+      st.disconnectEdge(scene.id, e.id);
+      st.connectPorts(scene.id, id, 'shape', e.to, e.toPort);
+    }
+    st.connectPorts(scene.id, prev.id, 'shape', id, 'shapes');
+    if (!outs.length) {
+      const r2d = fresh.graph.nodes.find((n) => n.type === 'render2d');
+      if (r2d) st.connectPorts(scene.id, id, 'shape', r2d.id, 'shapes');
+    }
+    return;
+  }
+  if (prev && (prev.type === 'group2d' || prev.type === 'duplicator')) return st.connectPorts(scene.id, id, 'shape', prev.id, 'shapes');
+  const r2d = prev?.type === 'render2d' ? prev : fresh.graph.nodes.find((n) => n.type === 'render2d');
+  if (r2d) st.connectPorts(scene.id, id, 'shape', r2d.id, 'shapes');
+}
 function wireObject(scene: Scene, id: string | null, type: string) {
   if (!id || !['sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'fracture', 'cloth'].includes(type)) return;
   const r3d = scene.graph.nodes.find((n) => n.type === 'render3d');
@@ -94,8 +126,8 @@ function wireField(scene: Scene, prevId: string | null) {
   if (target) st.connectPorts(scene.id, field, 'field', target.id, 'fields');
 }
 
-const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑' };
+const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;
@@ -390,8 +422,14 @@ function GraphInner() {
     const [kind, arg] = value.split(':');
     if (kind === 'type') {
       const prev = useEditor.getState().selectedNodeId;
-      st.addNode(scene.id, arg, { pos });
+      // the first Render 2D becomes the scene's picture, like a Render 3D added from the 3D menu
+      if (arg === 'render2d' && !scene.graph.nodes.some((n) => n.type === 'render2d')) {
+        st.ensure2D(scene.id);
+        const id = useEditor.getState().selectedNodeId;
+        if (id) st.setNodePos(id, pos);
+      } else st.addNode(scene.id, arg, { pos });
       if (arg === 'field') wireField(scene, prev);
+      else if (arg === 'render2d' || SHAPE_NODES.has(arg)) wireShape(scene, prev, arg);
       else wireGeometry(scene, prev, arg);
     }
     else if (kind === 'preset') {

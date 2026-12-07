@@ -11,7 +11,7 @@ export type LibTab = 'scenes' | 'effects' | 'nodes' | 'deform';
 export const TAB_LABELS: Record<LibTab, string> = {
   scenes: 'Scenes & generators',
   effects: 'Effects',
-  nodes: 'Nodes & 3D',
+  nodes: 'Nodes, 2D & 3D',
   deform: 'Vertex deform',
 };
 
@@ -48,7 +48,7 @@ const FX_GROUP: Record<string, string> = {
   dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '2D', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -113,7 +113,7 @@ function splitLabel(label: string): [string, string] {
   return m ? [m[1], m[2].charAt(0).toUpperCase() + m[2].slice(1)] : [label, ''];
 }
 
-const NODE_ICON = { image: '#6aa8ff', d3: '#ffb35c', signal: '#e0c341' };
+const NODE_ICON = { image: '#6aa8ff', d3: '#ffb35c', d2: '#f08a4b', signal: '#e0c341' };
 
 export function buildCatalog(project: Project, currentSceneId: string | null): LibItem[] {
   const items: LibItem[] = [];
@@ -148,6 +148,16 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:render3d', 'Image', 'Render 3D', 'Renders the 3D objects and camera wired into it', '◆', NODE_ICON.image);
   node('image:', 'Image', 'Image', 'A picture from the Assets panel (pick it in the Inspector)', '▣', NODE_ICON.image);
   for (const a of project.assets.filter((x) => x.kind === 'image')) node(`image:${a.id}`, 'Image', a.name.replace(/\.[^.]+$/, ''), 'Image asset', '▣', NODE_ICON.image);
+  node('type:render2d', 'Image', 'Render 2D', 'Draws the 2D shapes wired into it (motion graphics): pan, zoom, background', '◇', NODE_ICON.image);
+  node('type:rect2d', '2D', 'Rectangle', 'A box with rounded corners; fill, gradient, stroke and dashes', '▭', NODE_ICON.d2);
+  node('type:ellipse2d', '2D', 'Ellipse', 'Circle, ellipse, ring, pie slice or arc band', '◯', NODE_ICON.d2);
+  node('type:polygon2d', '2D', 'Polygon', 'Triangle, square, hexagon… any number of sides', '⬡', NODE_ICON.d2);
+  node('type:star2d', '2D', 'Star', 'A star with any number of points', '★', NODE_ICON.d2);
+  node('type:line2d', '2D', 'Line', 'A straight line between two points', '╱', NODE_ICON.d2);
+  node('type:path2d', '2D', 'Spline path', 'A Spline node drawn as a 2D line or filled shape', '∿', NODE_ICON.d2);
+  node('type:textShape', '2D', 'Text shape', 'Text as vector outlines: fill, gradient, stroke; copy it with a Duplicator', 'A', NODE_ICON.d2);
+  node('type:group2d', '2D', 'Group 2D', 'Move, turn, scale and fade several shapes together', '⧉', NODE_ICON.d2);
+  node('type:duplicator', '2D', 'Duplicator', 'Copies of shapes on a grid, line, circle, path, random or inside a shape, with steps, jitter and a reveal', '⁂', NODE_ICON.d2);
   node('type:camera', '3D', 'Camera', 'Position, target, lens and handheld shake', '⌖', NODE_ICON.d3);
   node('type:mesh', '3D', 'Mesh', 'Box, sphere, torus, torus knot and other shapes', '⬢', NODE_ICON.d3);
   node('type:text', '3D', '3D Text', 'Extruded letters with bevel, typewriter and wave', 'T', NODE_ICON.d3);

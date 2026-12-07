@@ -1,7 +1,7 @@
 # demotool user manual
 
 demotool is a browser-based tool for making demoscene-style productions: real-time visuals cut to music. You can:
-- build scenes from shaders, 3D objects and effects,
+- build scenes from shaders, 3D objects, 2D vector shapes and effects,
 - animate everything against a soundtrack,
 - export the result as a video, a single HTML file or a Windows .exe,
 - or play your scenes **live** alongside a DJ in VJ mode.
@@ -25,6 +25,7 @@ It runs entirely in your browser on Three.js / WebGL2. Nothing is uploaded anywh
 | 11 | [Saving and exporting](11-saving-and-exporting.md) | Autosave, project files, video, HTML player, Windows .exe |
 | 12 | [Keyboard shortcuts](12-shortcuts.md) | Every shortcut in one place |
 | 13 | [Troubleshooting and FAQ](13-troubleshooting.md) | Common problems and fixes |
+| 14 | [2D motion graphics](14-2d-motion.md) | Render 2D, vector shapes, text outlines, Group 2D, the Duplicator |
 
 ## Ideas that run through everything
 

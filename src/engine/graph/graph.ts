@@ -7,6 +7,7 @@ import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
+import { duplicatorParams, render2dParams, style2d, transform2d } from '../shape2d/params';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
@@ -15,8 +16,9 @@ import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP
  *  object - a 3D object to place in a Render 3D node (model, mesh, light)
  *  camera - a camera for a Render 3D node
  *  value  - a control signal (1-4 numbers per frame) from a signal node
+ *  shape  - 2D shapes (shape2d/) for a Render 2D, Group or Duplicator
  */
-export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field' | 'spline';
+export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field' | 'spline' | 'shape';
 
 export interface PortDef {
   type: PortType;
@@ -24,7 +26,7 @@ export interface PortDef {
   multi?: boolean;
 }
 
-export type NodeCategory = 'image' | 'effect' | '3d' | 'output' | 'audio' | 'signal';
+export type NodeCategory = 'image' | 'effect' | '3d' | '2d' | 'output' | 'audio' | 'signal';
 
 export interface NodeTypeDef {
   type: string;
@@ -917,6 +919,80 @@ for (const [type, params] of Object.entries(SIGNAL_PARAMS)) {
     params,
   };
 }
+
+// ---------- 2D motion graphics (shape2d/): shapes -> Group / Duplicator -> Render 2D ----------
+const px = { unit: 'px' };
+const shape2dNode = (type: string, label: string, own: ParamSpec[], fill = true, stroke = false): NodeTypeDef => ({
+  type,
+  label,
+  category: '2d',
+  inputs: {},
+  outputs: { shape: 'shape' },
+  params: [...own, ...transform2d(), ...style2d(fill, stroke)],
+});
+Object.assign(NODE_TYPES, {
+  render2d: {
+    type: 'render2d',
+    label: 'Render 2D',
+    category: 'image',
+    inputs: { shapes: { type: 'shape', multi: true }, background: { type: 'image' } },
+    outputs: { image: 'image' },
+    params: render2dParams(),
+  },
+  rect2d: shape2dNode('rect2d', 'Rectangle', [
+    param('rectSize', 'vec2', [200, 200], { min: 0, max: 2000, ...px, header: 'Rectangle', label: 'size' }),
+    param('cornerRadius', 'float', 0, { min: 0, max: 500, ...px, label: 'corner radius' }),
+  ]),
+  ellipse2d: shape2dNode('ellipse2d', 'Ellipse', [
+    param('radius2', 'vec2', [100, 100], { min: 0, max: 1000, ...px, header: 'Ellipse', label: 'radius' }),
+    param('startAngle', 'float', 0, { min: -360, max: 360, ...deg, label: 'start angle', tooltip: 'Less than a full turn makes a pie slice (or an arc band with a hole)' }),
+    param('endAngle', 'float', 360, { min: -360, max: 720, ...deg, label: 'end angle' }),
+    param('innerRadius', 'float', 0, { min: 0, max: 0.99, label: 'hole', tooltip: 'Size of the hole: a ring or donut' }),
+  ]),
+  polygon2d: shape2dNode('polygon2d', 'Polygon', [
+    param('sides', 'int', 6, { min: 3, max: 64, step: 1, header: 'Polygon' }),
+    param('polyRadius', 'float', 100, { min: 0, max: 1000, ...px, label: 'radius' }),
+  ]),
+  star2d: shape2dNode('star2d', 'Star', [
+    param('points', 'int', 5, { min: 2, max: 64, step: 1, header: 'Star' }),
+    param('outerRadius', 'float', 120, { min: 0, max: 1000, ...px, label: 'radius' }),
+    param('innerRadius', 'float', 0.45, { min: 0, max: 1, label: 'inner radius', tooltip: 'Depth of the points, as a part of the radius' }),
+  ]),
+  line2d: shape2dNode('line2d', 'Line', [
+    param('from', 'vec2', [-200, 0], { min: -1000, max: 1000, ...px, header: 'Line' }),
+    param('to', 'vec2', [200, 0], { min: -1000, max: 1000, ...px }),
+  ], false, true),
+  path2d: {
+    ...shape2dNode('path2d', 'Spline path', [
+      param('unitScale', 'float', 100, { min: 1, max: 1000, ...px, header: 'Path', label: 'pixels per unit', tooltip: "The spline's x / y in reference pixels (its z is ignored)" }),
+      param('samples', 'int', 128, { min: 2, max: 1024, step: 1, tooltip: 'Points along the curve' }),
+    ], false, true),
+    inputs: { spline: { type: 'spline' } },
+  },
+  textShape: shape2dNode('textShape', 'Text shape', [
+    param('fontSize', 'float', 120, { min: 4, max: 1000, ...px, header: 'Text', label: 'font size' }),
+    param('tracking', 'float', 0, { min: -0.2, max: 1, tooltip: 'Letter spacing (em)' }),
+    param('lineHeight', 'float', 1.2, { min: 0.5, max: 3, label: 'line height' }),
+    param('align', 'int', 1, { options: ['Left', 'Center', 'Right'] }),
+  ]),
+  group2d: {
+    type: 'group2d',
+    label: 'Group 2D',
+    category: '2d',
+    inputs: { shapes: { type: 'shape', multi: true } },
+    outputs: { shape: 'shape' },
+    params: [...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
+  },
+  duplicator: {
+    type: 'duplicator',
+    label: 'Duplicator',
+    category: '2d',
+    // shapes: what is copied (several = picked per copy); path: for Along path / Inside shape / Shape corners
+    inputs: { shapes: { type: 'shape', multi: true }, path: { type: 'shape', multi: true } },
+    outputs: { shape: 'shape' },
+    params: [...duplicatorParams(), ...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
+  },
+} satisfies Record<string, NodeTypeDef>);
 
 /** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
 export const DEFORMABLE = new Set(['mesh', 'text', 'model', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'cloth']);

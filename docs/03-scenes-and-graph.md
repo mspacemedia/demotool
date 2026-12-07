@@ -11,6 +11,7 @@ Manage scenes in the **Scenes** tab:
 |---|---|
 | **+ Shader…** | New scene from a shader preset (a fullscreen effect) |
 | **+ 3D** | New 3D scene: a shader backdrop, camera, lights and 3D text |
+| **+ 2D** | New 2D scene: a Render 2D with a title and a ring of stars (see [2D motion graphics](14-2d-motion.md)) |
 | click a card | Make it the current scene (Graph, Outliner and Viewport follow) |
 | edit the name in the current card | Rename |
 | **+ clip** | Place a clip of this scene on the timeline at the playhead |
@@ -48,6 +49,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **field** (cyan) | a field's shape and effects | Field → Array, Particles, Cloth or Render 3D |
 | **spline** (pink) | a path through points | Spline → Sweep, Lathe or Camera |
 | **value** (yellow) | a control value | LFO → Combine |
+| **shape** (orange) | 2D vector shapes | Rectangle → Duplicator → Render 2D |
 
 - **Connect:** drag from an output port (right) to an input port (left).
 - **Disconnect:** right-click a wire, double-click it, or hover it and click **×**.
@@ -63,11 +65,14 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **Shader** | A GLSL fragment shader; any of the presets, or your own code. Inputs `iChannel0–3` take other images. Effects are shader nodes too. |
 | **Image** | A picture from Assets (PNG, JPG, WebP, GIF, AVIF, or HDR / EXR). `.cube` colour LUTs import as images too, for the LUT effect. See [Image node](#image-node). |
 | **Render 3D** | Renders the 3D objects wired into it through a camera, with lights, fog and tone mapping. Its alpha marks where objects are, which is useful as a mask. Its extra outputs (depth, normal, id, emission, motion) feed the [3D pass effects](07-effects-and-compositing.md#3d-pass-effects). |
+| **Render 2D** | Draws the 2D shapes wired into it, with a 2D camera and a background. See [2D motion graphics](14-2d-motion.md). |
 | **Scene Output** | The finished picture of *another* scene, e.g. as a background or texture |
 | **Bloom** | Glow around bright areas |
 | **Merge layers** | Stacks up to four images with blend modes. See [compositing](07-effects-and-compositing.md#merge-layers). |
 | **Text** | Still text over its input: titles, credits, pixel fonts, typewriter. See [Text](07-effects-and-compositing.md#effect-chains) |
 | **Scroller** | Classic sine text scroller over its input |
+
+**2D nodes** (orange): Rectangle, Ellipse, Polygon, Star, Line, Spline path, Text shape, Group 2D, Duplicator. See [2D motion graphics](14-2d-motion.md).
 
 **3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth. See [3D scenes](05-3d.md).
 

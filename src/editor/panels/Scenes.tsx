@@ -61,6 +61,9 @@ export function Scenes() {
             <button onClick={() => st.addScene('3d')} title="New 3D scene: shader backdrop, camera, lights and 3D text">
               + 3D
             </button>{' '}
+            <button onClick={() => st.addScene('2d')} title="New 2D scene: shapes, text and a Duplicator in a Render 2D (motion graphics)">
+              + 2D
+            </button>{' '}
             <button onClick={() => openShadertoyImport()} title="Import a Shadertoy shader with all its passes (Common, Buffer A–D, Image) as a new scene">
               ⇩ Shadertoy
             </button>

@@ -31,6 +31,10 @@ import { loadRapier, rapier } from './physics/rapier';
 import { PhysicsSim, usesPhysics, type PhysicsHost, type PhysicsObject } from './physics/sim';
 import { ScrollerRuntime } from './render/scroller';
 import { Text2DRuntime } from './render/text2d';
+import { Render2DRuntime } from './render/render2d';
+import { evalShapeNode, SHAPE_TYPES } from './shape2d/nodes';
+import { textPaths } from './shape2d/text';
+import type { Path2, Shape2 } from './shape2d/types';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
 import { onFontLoaded, registerFont } from './render/text';
 import { beatAt } from './transport';
@@ -146,7 +150,12 @@ interface ImageNodeImageRuntime {
   image: ImageNodeRuntime;
   pp: PingPong;
 }
-type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | RetroRuntime | Text2DImageRuntime | ScrollerImageRuntime | ImageNodeImageRuntime;
+interface Render2DImageRuntime {
+  kind: 'render2d';
+  r2d: Render2DRuntime;
+  pp: PingPong;
+}
+type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | RetroRuntime | Text2DImageRuntime | ScrollerImageRuntime | ImageNodeImageRuntime | Render2DImageRuntime;
 
 /**
  * The renderer shared by the editor, the standalone player and the video exporter.
@@ -194,6 +203,9 @@ export class Engine {
   private mouse = [0, 0, 0, 0];
   // per-frame evaluation state
   private memo = new Map<string, THREE.Texture | null>();
+  /** 2D shape lists of this frame, per node */
+  private shapeMemo = new Map<string, Shape2[]>();
+  private evaluatingShapes = new Set<string>();
   private evaluating = new Set<string>();
   /** object nodes being evaluated (guards Array / Particles source loops) */
   private evaluatingObjects = new Set<string>();
@@ -375,6 +387,7 @@ export class Engine {
       if (rt.kind === 'render3d') (rt.msaa.setSize(w, h), rt.passes?.setSize(w, h));
       if (rt.kind === 'bloom') rt.bloom.setSize(w, h);
       if (rt.kind === 'scroller') rt.scroller.setSize(w, h);
+      if (rt.kind === 'render2d') rt.r2d.setSize(w, h);
     }
   }
 
@@ -462,6 +475,7 @@ export class Engine {
     if (rt.kind === 'text2d') rt.text.dispose();
     if (rt.kind === 'scroller') rt.scroller.dispose();
     if (rt.kind === 'image') rt.image.dispose();
+    if (rt.kind === 'render2d') rt.r2d.dispose();
   }
 
   /** Live value of a MIDI / OSC signal node (set by the editor; the player leaves it unset and uses the keys). */
@@ -610,6 +624,7 @@ export class Engine {
     try {
       if (node.type === 'shader') tex = this.renderShader(scene, node, ctx);
       else if (node.type === 'render3d') tex = this.render3D(scene, node, ctx, needsDepth);
+      else if (node.type === 'render2d') tex = this.render2D(scene, node, ctx);
       else if (node.type === 'bloom') tex = this.renderBloom(scene, node, ctx);
       else if (node.type === 'pixelsort') tex = this.renderPixelSort(scene, node, ctx);
       else if (node.type === 'retro') tex = this.renderRetro(scene, node, ctx);
@@ -731,6 +746,7 @@ export class Engine {
       for (let f = Math.max(0, g - hist.count + 1); f < g; f++) {
         if (hist.has(f)) continue;
         this.memo.clear();
+    this.shapeMemo.clear();
         this.evaluating.clear();
         // a loop back into this node returns its last output
         this.evaluating.add(node.id);
@@ -741,6 +757,7 @@ export class Engine {
     }
     if (did) {
       this.memo.clear();
+    this.shapeMemo.clear();
       this.evaluating.clear();
       this.frameParams.clear();
       this.frameObjects.clear();
@@ -1119,6 +1136,63 @@ export class Engine {
     this.pass.render(r, r3d.tonemap, r3d.pp.write);
     r3d.pp.swap();
     return r3d.pp.read.texture;
+  }
+
+  // ---------- 2D shapes ----------
+
+  /** The shapes of a 2D node at this frame (memoised; a loop of wires gives nothing). */
+  private evalShape(scene: Scene, node: GraphNode, ctx: FrameCtx): Shape2[] {
+    if (!SHAPE_TYPES.has(node.type)) return [];
+    const memo = this.shapeMemo.get(node.id);
+    if (memo) return memo;
+    if (this.evaluatingShapes.has(node.id)) return [];
+    this.evaluatingShapes.add(node.id);
+    let out: Shape2[] = [];
+    try {
+      const p = this.params(scene, node, ctx);
+      out = evalShapeNode(node, p, {
+        shapes: (port) => this.shapeInputs(scene, node.id, port, ctx),
+        splinePath: (port, unitScale, samples) => {
+          const ref = this.splineInput(scene, node.id, port, ctx);
+          if (!ref) return null;
+          const pts: number[] = [];
+          const n = ref.closed ? samples : samples - 1;
+          for (let i = 0; i < samples; i++) {
+            const v = ref.curve.getPointAt(Math.min(1, i / n));
+            pts.push(v.x * unitScale, v.y * unitScale);
+          }
+          return { pts, closed: ref.closed } satisfies Path2;
+        },
+      }, { text: textPaths });
+    } finally {
+      this.evaluatingShapes.delete(node.id);
+    }
+    this.shapeMemo.set(node.id, out);
+    return out;
+  }
+
+  /** The shape lists wired into a port, one per wire, in wire order. */
+  private shapeInputs(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): Shape2[][] {
+    const lists: Shape2[][] = [];
+    for (const e of inputEdges(scene.graph, nodeId, port)) {
+      const n = nodeById(scene.graph, e.from);
+      if (n) lists.push(this.evalShape(scene, n, ctx));
+    }
+    return lists;
+  }
+
+  private render2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
+    let rt = this.imageRuntimes.get(node.id);
+    if (!rt || rt.kind !== 'render2d') {
+      if (rt) this.disposeImageRuntime(rt);
+      const r2d = new Render2DRuntime(this.width, this.height);
+      rt = { kind: 'render2d', r2d, pp: r2d.pp };
+      this.imageRuntimes.set(node.id, rt);
+    }
+    const p = this.params(scene, node, ctx);
+    const background = this.inputImage(scene, node.id, 'background', ctx);
+    const shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat();
+    return rt.r2d.render(this.renderer, this.pass, shapes, p, background);
   }
 
   /** One of a Render 3D's extra outputs (see render/passes3d.ts), for the frame just rendered. */
@@ -1576,6 +1650,7 @@ export class Engine {
     this.frameFieldShapes.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
+    this.shapeMemo.clear();
     this.evaluating.clear();
     this.live = false;
     this.renderer.setClearColor(0x000000, 1);
@@ -1766,6 +1841,7 @@ export class Engine {
     this.frameFieldShapes.clear();
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
+    this.shapeMemo.clear();
     this.evaluating.clear();
     // live audio texture for 'Music' channels (marking it current so the song analysis isn't used)
     if (f.audioTex && f.audioTex.length >= this.audioData.length) this.audioData.set(f.audioTex.subarray(0, this.audioData.length));

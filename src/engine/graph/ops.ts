@@ -9,6 +9,7 @@ export function makeNode(type: string, opts: { name?: string; data?: Record<stri
   if (DEFORMABLE.has(type) && data.vertexCode === undefined) data.vertexCode = DEFAULT_DEFORM;
   if (type === 'text' && data.text === undefined) data.text = 'DEMO';
   if (type === 'text2d' && data.text === undefined) data.text = 'HELLO';
+  if (type === 'textShape' && data.text === undefined) data.text = 'MOTION';
   if (type === 'scroller' && data.text === undefined) data.text = 'HELLO SCENE!   THIS IS A SINE SCROLLER MADE WITH DEMOTOOL...   GREETINGS TO EVERYONE AT THE PARTY!   ';
   const node: GraphNode = { id: newId('node'), type, name: opts.name, params: {}, data, pos: opts.pos };
   node.params = syncParams(paramSpecs(node), {});
@@ -135,6 +136,44 @@ export function ensureRender3D(scene: Scene): GraphNode {
   if (source) connect(scene, source.id, 'image', r3d.id, 'background');
   wireChain(scene, r3d, chain);
   return r3d;
+}
+
+/**
+ * Make sure the scene renders 2D shapes: adds a Render 2D that becomes the chain's source; whatever was there
+ * before (e.g. a shader) becomes its background.
+ */
+export function ensureRender2D(scene: Scene): GraphNode {
+  const existing = scene.graph.nodes.find((n) => n.type === 'render2d');
+  if (existing) return existing;
+  const { source, chain } = effectChain(scene);
+  const r2d = makeNode('render2d');
+  scene.graph.nodes.push(r2d);
+  if (source) connect(scene, source.id, 'image', r2d.id, 'background');
+  wireChain(scene, r2d, chain);
+  return r2d;
+}
+
+/** Add a 2D shape node wired into the scene's Render 2D. */
+export function addShape2D(scene: Scene, type: string, data: Record<string, unknown> = {}, name?: string): GraphNode {
+  const r2d = ensureRender2D(scene);
+  const node = makeNode(type, { data, name });
+  scene.graph.nodes.push(node);
+  connect(scene, node.id, 'shape', r2d.id, 'shapes');
+  return node;
+}
+
+/** Put 2D shapes into a new Group / Duplicator, which takes the place of the first one's wires. */
+export function wrapShapes(scene: Scene, type: 'group2d' | 'duplicator', shapeIds: string[], params: Record<string, number[]> = {}): GraphNode {
+  const g = scene.graph;
+  const node = makeNode(type);
+  Object.assign(node.params, params);
+  g.nodes.push(node);
+  const outs = g.edges.filter((e) => e.from === shapeIds[0] && e.fromPort === 'shape');
+  g.edges = g.edges.filter((e) => !(shapeIds.includes(e.from) && e.fromPort === 'shape'));
+  for (const e of outs) connect(scene, node.id, 'shape', e.to, e.toPort);
+  if (!outs.length) connect(scene, node.id, 'shape', ensureRender2D(scene).id, 'shapes');
+  for (const id of shapeIds) connect(scene, id, 'shape', node.id, 'shapes');
+  return node;
 }
 
 export type ObjectType = 'mesh' | 'text' | 'model' | 'light' | 'particles';

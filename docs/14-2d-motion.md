@@ -1,0 +1,76 @@
+# 14. 2D motion graphics
+
+Besides shaders and 3D, a scene can be built from **2D vector shapes**: rectangles, ellipses, stars, lines, text outlines and paths. You can copy them with a **Duplicator** and draw them in a **Render 2D** node. This is the procedural motion-design way of working, as in Cavalry or After Effects shape layers. Every setting is a param, so all of it can be keyframed or driven by the music.
+
+Start with **+ 2D** in the Scenes panel. It makes a scene with a Render 2D, a title and a ring of stars. You can also add a **Render 2D** from the library (**+ Add node** → *Image* group) to any scene; the scene's picture then becomes its background.
+
+## How the nodes fit together
+
+```
+Rectangle ─┐
+Star ──────┼─► Duplicator ─► Render 2D ─► (effects) ─► Output
+           │                     ▲
+Text shape ┴──────────► Group 2D ┘
+```
+
+- **Shape** nodes output orange **shape** wires.
+- **Group 2D** and **Duplicator** take shapes in and put shapes out, so they nest. You can group duplicators and duplicate groups.
+- **Render 2D** draws everything wired into its **shapes** input. Later wires draw on top. Its output is an ordinary image, so effects, Merge, masks and image maps on 3D objects all work with it.
+
+When a shape node is selected, adding a **Group 2D** or **Duplicator** wraps it: the new node takes its place in the wiring. When a Group or Duplicator is selected, a new shape goes into it. Otherwise a new shape goes into the scene's Render 2D.
+
+## Space and units
+
+Positions and sizes are **reference pixels of a 1920 × 1080 frame**: the origin is the centre of the picture, x goes right and y goes **up**. A 100 px square is the same part of the picture at any output size, so a design made in a small viewport exports identically at 4K. Angles are in degrees, counter-clockwise.
+
+## Render 2D
+
+| Group | Settings |
+|---|---|
+| **Look** | **background** colour (used when no image is wired into *background*); **transparent**: no background, only the shapes with see-through around them, for layering with Merge; **antialias**: off, 4× or 8× multisampling |
+| **Camera** | **pan** (the point in the middle of the picture), **zoom**, **roll** |
+
+Colours are drawn exactly as picked; there is no tone mapping. A **brightness** above 1 on a shape glows with a Bloom effect. The output alpha is 1 where shapes are, so a Render 2D can drive a [mask](07-effects-and-compositing.md#masks).
+
+## Shapes
+
+| Node | Own settings |
+|---|---|
+| **Rectangle** | **size**, **corner radius** (clamped to half the short side, so a large radius makes a pill) |
+| **Ellipse** | **radius** (x, y), **start / end angle** for a pie slice, **hole** for a ring. With a hole and less than a full turn you get an arc band. |
+| **Polygon** | **sides**, **radius** |
+| **Star** | **points**, **radius**, **inner radius** (depth of the points) |
+| **Line** | **from**, **to** (open: drawn with its stroke) |
+| **Spline path** | the [Spline](05-3d.md) wired into it, drawn in 2D: **pixels per unit** scales its x / y; **samples** sets the smoothness. A closed spline can be filled. Key the spline's points to animate the outline. |
+| **Text shape** | text and font (in the Inspector, the same fonts as 3D Text), **font size**, **tracking**, **line height**, **align**. Letters are true outlines: they can be filled with gradients, stroked and dashed, and their holes stay holes. |
+
+Every shape has the same **Transform** and **style** groups:
+
+| Group | Settings |
+|---|---|
+| **Transform** | **position**, **rotation**, **scale** (x, y), **size** (uniform), **pivot** (the point it turns and scales around, in its own space), **visible** |
+| **Fill** | **fill** on/off, **colour**, **opacity**, **gradient** (none, linear or radial) with **colour 2**, **opacity 2**, **angle** (linear), **centre** (radial) and **spread**. Gradients stretch across the shape's own size. |
+| **Stroke** | **stroke** on/off, **colour**, **opacity**, **width**, **join** (miter, round, bevel), **cap** (butt, round, square), **dash** and **gap** (dash 0 = solid), **dash offset** (animate it for marching ants) |
+| **Layer** | **opacity**, **brightness**, **blend** (normal, add, screen, multiply, subtract) with the shapes drawn before it |
+
+Fills use the even-odd rule: a path inside another one is a hole.
+
+## Group 2D
+Draws the shapes wired into it in order, moved, turned and scaled together (its own **Transform**), and faded by its **opacity**.
+
+## Duplicator
+
+The Duplicator makes copies of the shapes wired into its **shapes** input. With several shapes wired in, **shape order** picks one per copy: cycle (1, 2, 3, 1, 2…), random, or in blocks (1, 1, 2, 2…).
+
+| Group | Settings |
+|---|---|
+| **Distribution** | **Linear** (count, spacing), **Grid** (grid counts, spacing; filled row by row from the top left), **Radial** (radius, arc, start angle), **Along path**, **Random (in a box)** (area), **Inside shape**, **Shape corners**. **center** centres lines and grids on the position; **align** turns copies with the circle or the path. |
+| **Path** | Along path, Inside shape and Shape corners use the shape wired into the **path** input, as it sits in the Render 2D (its own transform included). **path start / end** set where the first and last copies sit, and **path offset** slides all of them along it. Animate path offset to make the copies travel. On a closed path the copies wrap round. |
+| **Random** | **min distance** keeps random and inside-shape copies apart. When no more fit, you get fewer copies than *count*. |
+| **Per copy** | **step rotation** (copy n turns n times it), **step scale**, **fade along** (opacity from the first copy to the last) |
+| **Random** | **position**, **rotation** and **scale** jitter per copy, from the **seed** (the same every time) |
+| **Animation** | **reveal**: the fraction of copies shown, growing in one after another; **reverse order** reveals from the last copy back to the first |
+
+The Duplicator has its own **Transform** and **opacity** as well, applied to all copies. It makes at most 5000 copies. Copies of the same shape draw together in one batch, so thousands are cheap.
+
+Within a batch, all the fills are drawn before all the strokes. Overlapping copies with outlines show their outlines on top of the neighbouring fills.

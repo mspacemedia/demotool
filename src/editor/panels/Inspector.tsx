@@ -428,10 +428,10 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
         <div className="form">
           <label>Name</label>
           <input value={node.name ?? ''} placeholder={NODE_TYPES[node.type]?.label} onChange={(e) => renameNode(node.id, e.target.value)} />
-          {(node.type === 'text' || node.type === 'scroller' || node.type === 'text2d') && (
+          {(node.type === 'text' || node.type === 'scroller' || node.type === 'text2d' || node.type === 'textShape') && (
             <>
               <label>Text</label>
-              <textarea rows={node.type === 'text2d' ? 3 : 2} value={String(node.data.text ?? '')} onChange={(e) => setNodeData(node.id, { text: e.target.value })} />
+              <textarea rows={node.type === 'text2d' || node.type === 'textShape' ? 3 : 2} value={String(node.data.text ?? '')} onChange={(e) => setNodeData(node.id, { text: e.target.value })} />
               <label>Font</label>
               <select value={String(node.data.fontAssetId ?? '')} onChange={(e) => setNodeData(node.id, { fontAssetId: e.target.value || undefined })}>
                 {BUILTIN_FONTS.map((b) => (

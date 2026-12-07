@@ -243,6 +243,7 @@ textarea { font: inherit; color: var(--text); background: #101116; border: 1px s
 .gnode.sel { border-color: #fff; }
 .gnode-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px 5px 0 0; background: var(--sel); font-weight: 600; }
 .gnode.cat-3d .gnode-head { background: #1e3b33; }
+.gnode.cat-2d .gnode-head { background: #4a3420; }
 .gnode.cat-effect .gnode-head { background: #43305e; }
 .gnode.cat-signal .gnode-head { background: #4a4120; }
 .gnode.cat-output .gnode-head { background: #4a2330; }

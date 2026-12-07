@@ -59,6 +59,8 @@ export interface EditorState {
   /** Put an object into a new Array node (copies of it) */
   makeArray(sceneId: string, objectId: string): void;
   ensure3D(sceneId: string): void;
+  /** Make a Render 2D the scene's picture (the old picture becomes its background) */
+  ensure2D(sceneId: string): void;
   removeNode(nodeId: string): void;
   /** node-graph editing */
   addNode(sceneId: string, type: string, opts?: { name?: string; data?: Record<string, unknown>; pos?: [number, number] }): void;
@@ -91,7 +93,7 @@ export interface EditorState {
   setModulator(paths: string[], mod: Modulator | null): void;
 
   /** add a scene (with a clip at the end of the timeline); `code` starts its shader with that GLSL */
-  addScene(kind?: 'shader' | '3d', presetKey?: string, opts?: { code?: string; name?: string; channels?: unknown[] }): void;
+  addScene(kind?: 'shader' | '3d' | '2d', presetKey?: string, opts?: { code?: string; name?: string; channels?: unknown[] }): void;
   /** replace a shader node's code (and default channels) with a library preset, as one undo step */
   applyPreset(nodeId: string, presetKey: string): void;
   /** add a ready-made scene (e.g. a Shadertoy import) with a clip at the end of the timeline, and select it */
@@ -379,6 +381,11 @@ export const useEditor = create<EditorState>()(
           const sc = p.scenes.find((x) => x.id === sceneId);
           if (sc) s.selectedNodeId = ops.ensureRender3D(sc as Scene).id;
         }),
+      ensure2D: (sceneId) =>
+        edit('', (p, s) => {
+          const sc = p.scenes.find((x) => x.id === sceneId);
+          if (sc) s.selectedNodeId = ops.ensureRender2D(sc as Scene).id;
+        }),
       addNode: (sceneId, type, opts) =>
         edit('', (p, s) => {
           const sc = p.scenes.find((x) => x.id === sceneId);
@@ -629,6 +636,17 @@ export const useEditor = create<EditorState>()(
             // shader becomes the backdrop of a lit 3D scene with some text in it
             ops.ensureRender3D(scene);
             ops.addObject(scene, 'text', { text: 'HELLO' });
+          } else if (kind === '2d') {
+            // a plain 2D canvas (no shader backdrop) with a title and a ring of stars to start from
+            const shader = scene.graph.nodes.find((n) => n.type === 'shader');
+            if (shader) ops.removeNode(scene, shader.id);
+            ops.ensureRender2D(scene);
+            const title = ops.addShape2D(scene, 'textShape', { text: 'HELLO' });
+            title.params.gradient = [1];
+            const star = ops.addShape2D(scene, 'star2d');
+            star.params.outerRadius = [30];
+            star.params.fillColor = [1, 0.8, 0.3];
+            ops.wrapShapes(scene, 'duplicator', [star.id], { distribution: [2], count: [16], radius: [380] });
           }
           p.scenes.push(scene);
           const end = timelineEnd(p as Project);
