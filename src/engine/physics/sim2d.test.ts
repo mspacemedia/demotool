@@ -121,6 +121,19 @@ describe('2D physics simulation', () => {
     sim.dispose();
   });
 
+  it('a rope drawn as a line catches a ball in its sag (the line is not a body)', () => {
+    const sim = new PhysicsSim2D(RAPIER);
+    const line = rope('r', P('rope2d', { count: [16], from: [-300, 100], to: [300, 100], slack: [1.3], drawAs: [1] }), []);
+    const h = host(() => [...line, ball(0, 300)], { floor: [0], sides: [0], bounce: [0] });
+    const poses = sim.posesAt(4, 'line', still, h)!;
+    const moved = sim.apply([...line, ball(0, 300)], poses);
+    const b = moved[moved.length - 1];
+    // it falls past the pins' height into the sag, and is still above the floor-less void
+    expect(b.xf[5]).toBeLessThan(0);
+    expect(b.xf[5]).toBeGreaterThan(-400);
+    sim.dispose();
+  });
+
   it('obstacles stop falling bodies', () => {
     const sim = new PhysicsSim2D(RAPIER);
     const shelf: Shape2 = { ...ball(0, 0), paths: [rectPath(400, 20, 0)], xf: [1, 0, 0, 1, 0, -100] };

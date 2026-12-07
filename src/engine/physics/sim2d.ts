@@ -265,6 +265,8 @@ export class PhysicsSim2D {
     const seen = new Map<string, number>();
     const xfs = new Map<R.RigidBody, Affine>();
     list.forEach((s, i) => {
+      // a line drawn through other bodies (a rope drawn as a line) only follows them: it is not a body itself
+      if (s.through) return;
       const kind = s.body?.kind ?? defaultKind;
       const dynamic = kind === BODY2D.dynamic;
       const { x, y, angle, S } = decompose(s.xf);
