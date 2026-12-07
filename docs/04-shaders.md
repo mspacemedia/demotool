@@ -40,7 +40,7 @@ Put attributes on the line above a uniform. Only uniforms marked `expose` get a 
 | `label("...")` | Display name | |
 | `header("...")` | Start a new collapsible section | `header("Camera")` |
 | `tooltip("...")` | Hover text | |
-| `unit("...")` | Unit shown after the value | `unit("°")` |
+| `unit("...")` | Unit shown after the value. With `unit("s")` the Timeline marks where the time falls while you hover over or drag the control | `unit("°")` |
 | `curve("...")` | On `vec2` uniforms: one point of a tone curve (x = in, y = out). Points with the same name that follow each other are drawn as one draggable curve; several names get tabs. Evaluate with `curve5(p0, p1, p2, p3, p4, x)` from `#include "colour"` | `curve("RGB")` |
 
 Combine them: `[expose, header("Motion"), range(0, 8), default(2)]`. They can also be written as a comment: `// [expose, range(0,1)]`.

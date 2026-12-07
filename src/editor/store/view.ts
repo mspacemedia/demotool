@@ -10,11 +10,24 @@ export interface ViewState {
   showHits: boolean;
   /** trimming a clip moves every clip after it (all tracks); Ctrl while dragging does the opposite */
   ripple: boolean;
+  /** a seconds control being hovered or dragged in the Inspector: the Timeline marks where that time falls */
+  timeMark: TimeMark | null;
+  setTimeMark(m: TimeMark | null): void;
   setView(v: Partial<Pick<ViewState, 'start' | 'pxPerSec'>>): void;
   set(v: Partial<Pick<ViewState, 'follow' | 'metronome' | 'showHits' | 'ripple'>>): void;
 }
 
+/** A time in a scene's own seconds (from the start of its clips); `from` makes it a span starting there. */
+export interface TimeMark {
+  scope: string;
+  label: string;
+  at: number;
+  from?: number;
+}
+
 export const useView = create<ViewState>()((set) => ({
+  timeMark: null,
+  setTimeMark: (timeMark) => set({ timeMark }),
   start: 0,
   pxPerSec: 40,
   follow: true,

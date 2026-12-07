@@ -110,7 +110,7 @@ Browsers can't receive OSC (it travels over UDP), so a small bridge passes it on
 ## The timeline
 - **Tracks:** scene clips on top, audio clips below them.
 - **Waveform strip:** shows the music, plus [hits](09-music-and-beats.md#hits) when enabled.
-- **Ruler:** bars and beats.
+- **Ruler:** bars and beats, counted from 1. Controls measured in seconds (**s**) count from the start of their scene's clip, so at 120 BPM in 4/4 a value of 6 s falls on bar 4. Hover over or drag one of those controls in the Inspector and the Timeline draws a line where that time falls in each clip of the scene, labelled with its bar and beat. The line is dashed orange when the time is outside the clip (a **start at** past the clip's end never happens). Lengths that run from another time, such as a Stagger's **duration** after its **start**, show as a shaded span.
 
 ### Clips
 

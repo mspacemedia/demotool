@@ -464,6 +464,51 @@ export function Timeline() {
         ctx.strokeRect(Math.round(bx0) + 0.5, Math.round(by0) + 0.5, Math.round(bx1 - bx0), Math.round(by1 - by0));
       }
 
+      // a seconds control hovered or dragged in the Inspector: where its time falls, in each clip of its scene
+      const mark = v.timeMark;
+      if (mark) {
+        const clips = p.timeline.clips.filter((c) => c.sceneId === mark.scope);
+        const places: { base: number; clip: Clip | null }[] = clips.length ? clips.map((c) => ({ base: c.start - (c.offset ?? 0), clip: c })) : [{ base: 0, clip: null }];
+        for (const { base, clip } of places) {
+          const t0 = base + (mark.from ?? 0);
+          const t1 = t0 + mark.at;
+          const before = !!clip && t1 < clip.start - 1e-6;
+          const after = !!clip && t1 > clip.start + clip.duration + 1e-6;
+          const colour = before || after ? '#ff9f43' : '#4dd8ff';
+          const x1 = Math.round(xOf(t1)) + 0.5;
+          if (mark.from !== undefined) {
+            // a length: the span it covers, from the time it starts at
+            const x0 = Math.round(xOf(t0)) + 0.5;
+            ctx.fillStyle = before || after ? 'rgba(255, 159, 67, 0.22)' : 'rgba(77, 216, 255, 0.22)';
+            ctx.fillRect(Math.min(x0, x1), RULER, Math.abs(x1 - x0), h - RULER);
+            ctx.strokeStyle = before || after ? 'rgba(255, 159, 67, 0.6)' : 'rgba(77, 216, 255, 0.6)';
+            ctx.beginPath();
+            ctx.moveTo(x0, RULER);
+            ctx.lineTo(x0, h);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = colour;
+          ctx.setLineDash(before || after ? [4, 3] : []);
+          ctx.beginPath();
+          ctx.moveTo(x1, 0);
+          ctx.lineTo(x1, h);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const beat = beatAt(t1, p.bpm, p.beatOffset);
+          const bar = Math.floor(beat / p.beatsPerBar);
+          const inBar = Math.floor(beat - bar * p.beatsPerBar);
+          const text = (x1 > w ? '→ ' : x1 < 0 ? '← ' : '') + `${mark.label} ${Number(mark.at.toFixed(3))} s · bar ${bar + 1}.${inBar + 1}${after ? ' · past the clip’s end' : before ? ' · before the clip starts' : ''}`;
+          const tw = ctx.measureText(text).width + 8;
+          // keep the label on screen when the line is off it
+          const lx = Math.max(2, Math.min(w - tw - 2, x1 + 4));
+          const ly = RULER + 2;
+          ctx.fillStyle = 'rgba(12, 13, 16, 0.85)';
+          ctx.fillRect(lx, ly, tw, 14);
+          ctx.fillStyle = colour;
+          ctx.fillText(text, lx + 4, ly + 10);
+        }
+      }
+
       // playhead
       const px = Math.round(xOf(t)) + 0.5;
       ctx.strokeStyle = '#ff4d6a';

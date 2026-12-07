@@ -1,6 +1,6 @@
 import { POINT_LISTS, pointCount } from '../../engine/graph/points';
 import { canConvert, CONVERTIBLE } from '../../engine/shape2d/convert';
-import { createContext, Fragment, useContext, useEffect, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { BUILTIN_FONTS, DEFAULT_FONT } from '../../engine/render/text';
 import { TrackerFilter } from './TrackerFilter';
 import type { AudioClip } from '../../engine/audioMix';
@@ -13,6 +13,7 @@ import { resolveParams } from '../../engine/params';
 import { CLIP_BLEND_LABELS, CLIP_BLEND_MODES, type ClipBlendMode, MASTER_SCOPE, paramPath, TRANSITION_LABELS, TRANSITIONS, type Clip, type GraphNode, type Project, type TransitionType } from '../../engine/project';
 import { beginGesture, endGesture, findNode, useEditor } from '../store/store';
 import { useTime } from '../hooks';
+import { useView, type TimeMark } from '../store/view';
 import { keyTimeNow, scopeTimeOffset } from '../keyTime';
 import { assetLoader, engine } from '../runtime';
 import { curveGroups, ToneCurveWidget } from './ToneCurveWidget';
@@ -65,6 +66,47 @@ function fmt(v: number, spec: ParamSpec) {
   return Math.abs(v) >= 1000 ? v.toFixed(0) : Number(v.toFixed(3)).toString();
 }
 
+/**
+ * A seconds control shows on the Timeline where its time falls while it is hovered, focused or dragged
+ * (the props go on the control's element; none for other controls).
+ */
+function useTimeMark(scope: string, node: GraphNode, spec: ParamSpec, at: number) {
+  const timed = spec.unit === 's' && spec.size === 1 && !spec.toggle && !spec.options;
+  const [marking, setMarking] = useState(false);
+  const hovering = useRef(false);
+  const dragging = useRef(false);
+  const from = spec.timeFrom ? node.params[spec.timeFrom]?.[0] ?? 0 : undefined;
+  const label = paramLabel(spec);
+  useEffect(() => {
+    if (!marking) return;
+    const mark: TimeMark = { scope, label, at, from };
+    useView.getState().setTimeMark(mark);
+    return () => {
+      if (useView.getState().timeMark === mark) useView.getState().setTimeMark(null);
+    };
+  }, [marking, scope, label, at, from]);
+  if (!timed) return {};
+  const stop = () => {
+    if (!hovering.current && !dragging.current) setMarking(false);
+  };
+  return {
+    onPointerEnter: () => {
+      hovering.current = true;
+      setMarking(true);
+    },
+    onPointerLeave: () => {
+      hovering.current = false;
+      stop();
+    },
+    onPointerDownCapture: () => {
+      dragging.current = true;
+      window.addEventListener('pointerup', () => ((dragging.current = false), stop()), { once: true });
+    },
+    onFocus: () => setMarking(true),
+    onBlur: stop,
+  };
+}
+
 export function ParamControl({ scope, node, spec, value: resolved }: { scope: string; node: GraphNode; spec: ParamSpec; value: number[] }) {
   const liveEdit = useContext(LiveEditContext);
   const override = liveEdit?.get(node.id, spec.name);
@@ -88,6 +130,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
     commit(next);
   };
   const gesture = { onPointerDown: beginGesture, onPointerUp: endGesture, onPointerCancel: endGesture };
+  const marks = useTimeMark(scope, node, spec, value[0]);
   let control: React.ReactNode;
   if (spec.color) {
     const hex = toHex(value);
@@ -124,7 +167,7 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
     );
   } else if (spec.size === 1) {
     control = (
-      <div className="comp">
+      <div className="comp" {...marks}>
         <input type="range" min={0} max={1} step={0.001} value={toSlider(spec, value[0], min, max)} onChange={(e) => set(0, fromSlider(spec, Number(e.target.value), min, max))} {...gesture} />
         <input type="number" step={spec.step ?? (max - min) / 100} value={fmt(value[0], spec)} onChange={(e) => set(0, Number(e.target.value))} />
       </div>

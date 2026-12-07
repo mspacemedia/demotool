@@ -126,7 +126,7 @@ export const EFFECTOR_OWN: Record<string, ParamSpec[]> = {
   ],
   effStagger: [
     param('start', 'float', 0, { min: 0, max: 60, unit: 's', header: 'Stagger', tooltip: 'Scene time when the first copy starts' }),
-    param('duration', 'float', 0.6, { min: 0.01, max: 10, unit: 's', tooltip: 'How long each copy takes to arrive' }),
+    param('duration', 'float', 0.6, { min: 0.01, max: 10, unit: 's', timeFrom: 'start', tooltip: 'How long each copy takes to arrive' }),
     param('spread', 'float', 1.5, { min: 0, max: 20, unit: 's', tooltip: 'Time between the first copy starting and the last' }),
     param('order', 'int', 0, { options: STAGGER_ORDERS, tooltip: 'Which copies go first. The point orders go by distance on screen from "origin": a ripple out of (or into) a spot' }),
     param('origin', 'vec2', [0, 0], { min: -1500, max: 1500, ...px, tooltip: 'Out from / in towards a point: the point (Render 2D space)' }),
