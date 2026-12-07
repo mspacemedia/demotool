@@ -29,7 +29,7 @@ Other commands:
 The editor opens with the start screen:
 - **New blank project**, **Open the showcase demo**, or **Open file…** (a `.demo.zip`).
 - **Take the tour:** a two-minute walk round the panels. Each step lights up one part of the editor; use **Next** / **Back** or the arrow keys, and **Esc** to stop.
-- **Starters:** small ready-made projects to learn from: a *2D shader*, a *3D scene*, a *music-synced* scene and an *old-school intro*. Each one has notes at the top of the **Scenes** panel saying what to try.
+- **Starters:** small ready-made projects to learn from: a *2D shader*, a *3D scene*, a *music-synced* scene, an *old-school intro*, *Kinetic type* (2D letters, a dot grid and a path drawing on) and *Physics & chains* (2D balls, a rope and plexus lines). Each one has notes at the top of the **Scenes** panel saying what to try.
 - **Recent:** your latest projects, with a picture of each. **All projects** opens the project library.
 
 Click the **▚ demotool** logo, or **File ▸ Home**, to come back to it. Untick **Show this screen at startup** to go straight to the last project instead. `?nodemo` in the address starts with a blank project and `?demo` opens the showcase demo, both without the start screen.

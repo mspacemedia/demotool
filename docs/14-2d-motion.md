@@ -4,6 +4,12 @@ Besides shaders and 3D, a scene can be built from **2D vector shapes**: rectangl
 
 Start with **+ 2D** in the Scenes panel. It makes a scene with a Render 2D, a title and a ring of stars. You can also add a **Render 2D** from the library (**+ Add node** → *Image* group) to any scene; the scene's picture then becomes its background.
 
+Two starters on the start screen show it off: **Kinetic type** staggers a word in letter by letter over a breathing dot grid while a path draws itself on, and **Physics & chains** drops balls onto a pinned rope, with a spinning star and plexus lines between neighbours. Each has notes in the Scenes panel saying what to try.
+
+![Kinetic type starter](images/2d-kinetic.png)
+
+![Physics & chains starter](images/2d-physics.png)
+
 ## How the nodes fit together
 
 ```

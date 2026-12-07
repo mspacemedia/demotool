@@ -69,7 +69,15 @@ export function rectPath(w: number, h: number, radius: number): Path2 {
   arc(pts, hw - r, hh - r, r, r, 0, Math.PI / 2, segs);
   arc(pts, -hw + r, hh - r, r, r, Math.PI / 2, Math.PI, segs);
   arc(pts, -hw + r, -hh + r, r, r, Math.PI, Math.PI * 1.5, segs);
-  return { pts, closed: true };
+  // a radius of half the side (a pill or circle) makes the arcs meet: drop the repeated points
+  const out: number[] = [];
+  for (let i = 0; i < pts.length; i += 2) {
+    const n = out.length;
+    if (n && Math.abs(out[n - 2] - pts[i]) < 1e-6 && Math.abs(out[n - 1] - pts[i + 1]) < 1e-6) continue;
+    out.push(pts[i], pts[i + 1]);
+  }
+  if (out.length > 4 && Math.abs(out[0] - out[out.length - 2]) < 1e-6 && Math.abs(out[1] - out[out.length - 1]) < 1e-6) out.length -= 2;
+  return { pts: out, closed: true };
 }
 
 /**
