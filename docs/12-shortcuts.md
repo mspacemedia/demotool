@@ -93,6 +93,20 @@ On a Mac, use ⌘ instead of Ctrl.
 | H / Alt+H | Hide / unhide all |
 | Shift+A | Add menu |
 
+## Viewport paths (2D Path, 3D Spline)
+| Keys / mouse | Action |
+|---|---|
+| P | Pen: click for a corner point, click and drag for a smooth one |
+| Shift+P | Pencil: draw a 2D path freehand |
+| Click the first point | Close the path |
+| Enter / Esc / right-click | Finish the path |
+| Drag a point or handle | Move it (Ctrl = snap) |
+| Alt+drag a handle | Break the point (handles move on their own) |
+| Alt+drag / Alt+click a 2D point | Pull out smooth handles / make a sharp corner |
+| Double-click the line | Add a point |
+| Delete / X | Remove the selected points |
+| Shift+click / Ctrl+A | Add a point to the selection / select all points |
+
 ## VJ mode
 | Keys | Action |
 |---|---|

@@ -18,7 +18,14 @@ Click: select · G move · R rotate · S scale, then X/Y/Z (Shift = plane),
   type a value, Ctrl snap, Shift precise, click/Enter confirm, right-click/Esc cancel
 Alt+G / Alt+R / Alt+S: clear move / rotation / scale
 Shift+D: duplicate · X / Delete: delete · H: hide · Alt+H: unhide all · Shift+A: add
-Drop a .glb / .gltf / .usdz model onto the view to place it on the floor`;
+Drop a .glb / .gltf / .usdz model onto the view to place it on the floor
+
+Paths (2D Path and 3D Spline; selecting a Camera or Follow path edits its spline)
+Drag points (and 2D handles) · Shift+click: add to selection · Ctrl+A: all points
+Double-click the line: add a point · Delete / X: remove points · Ctrl: snap
+Alt+drag a 2D point: pull out smooth handles · Alt+click: sharp corner · Alt+drag a handle: break it
+P: pen (click = corner, drag = smooth, click the first point to close, Enter / Esc / right-click to finish)
+Shift+P: pencil (2D, draw freehand)`;
 
 type AddItem = { label: string; run: (pos: number[]) => void };
 
@@ -187,6 +194,21 @@ export function Viewport() {
               {vu.space === 'world' ? 'World' : 'Local'}
             </button>
           </div>
+          {(vu.has2D || vu.has3D) && (
+            <div className="seg">
+              <button className={vu.pathTool === 'edit' ? 'on' : ''} title="Select and edit: drag the points of the selected Path or Spline" onClick={() => ctl.paths.setTool('edit')}>
+                ⬚
+              </button>
+              <button className={vu.pathTool === 'pen' ? 'on' : ''} title="Pen (P): click to add corner points, drag for smooth ones; draws a Path in 2D, a Spline in 3D (the path of a selected Camera / Follow path)" onClick={() => ctl.paths.setTool(vu.pathTool === 'pen' ? 'edit' : 'pen')}>
+                ✒
+              </button>
+              {vu.has2D && (
+                <button className={vu.pathTool === 'pencil' ? 'on' : ''} title="Pencil (Shift+P): draw a 2D path freehand" onClick={() => ctl.paths.setTool(vu.pathTool === 'pencil' ? 'edit' : 'pencil')}>
+                  ✎
+                </button>
+              )}
+            </div>
+          )}
           <button title="Frame selected (Numpad . / F)" onClick={() => ctl.frameSelected()}>
             Frame
           </button>
@@ -209,7 +231,7 @@ export function Viewport() {
           <ShortcutsButton className="vp-help" label="?" title={`${HELP}
 
 Click for every shortcut (? or F1).`} />
-          {!vu.has3D && <span className="muted small">no 3D in this scene: + Add puts a Render 3D in</span>}
+          {!vu.has3D && !vu.has2D && <span className="muted small">no 3D in this scene: + Add puts a Render 3D in</span>}
         </div>
       )}
       {vu?.status && <div className="vp-status">{vu.status}</div>}

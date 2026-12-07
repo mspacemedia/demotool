@@ -1,6 +1,7 @@
 // Runtimes of the geometry nodes: Spline (a path, drawn as a line if wired into a Render 3D), Sweep, Lathe and
 // Terrain. The meshes rebuild only when something that shapes them changes (a param, or a wired spline moving).
 import * as THREE from 'three';
+import { pointCount } from '../../graph/points';
 import type { ParamValues } from '../../project';
 import { applyStandardMaterial, applyTransform, StyleKit, type FrameCtx, type ObjectRuntime } from '../objects';
 import { DeformProgram } from '../shaderProgram';
@@ -19,8 +20,7 @@ export interface SplineRef {
 
 /** Control point names of a spline node. */
 export const splinePointName = (i: number) => `p${i + 1}`;
-export const MAX_SPLINE_POINTS = 32;
-export const splinePointCount = (data: Record<string, unknown>) => Math.max(2, Math.min(MAX_SPLINE_POINTS, Math.round(Number(data.pointCount ?? 4)) || 4));
+export const splinePointCount = (data: Record<string, unknown>) => pointCount({ type: 'spline', data });
 
 export class SplineRuntime implements ObjectRuntime {
   object: THREE.Line;
@@ -248,5 +248,67 @@ export class TerrainRuntime extends GeneratedRuntime {
         return terrainGeometry(n, [sx, sz], height, colour);
       },
     };
+  }
+}
+
+export const PATH_ALIGN = ['Keep its own rotation', 'Face along the path', 'Face along, stay level'];
+export const PATH_FRONT = ['+Z', '−Z', '+X', '−X'];
+const FRONT_TURN = [0, Math.PI, -Math.PI / 2, Math.PI / 2];
+
+/**
+ * Follow path: carries the wired object along a wired spline. Progress 0 is the path's start and 1 its end
+ * (keyframe it, or give it a speed); the object can face along the path. Its own transform stays on top, as
+ * an offset in the moving frame.
+ */
+export class FollowPathRuntime implements ObjectRuntime {
+  object = new THREE.Group();
+  source: THREE.Object3D | null = null;
+  path: SplineRef | null = null;
+  deform?: DeformProgram;
+  private holder = new THREE.Group();
+
+  constructor() {
+    this.object.add(this.holder);
+  }
+
+  update(p: ParamValues, ctx: FrameCtx): void {
+    if (this.holder.children[0] !== this.source) {
+      this.holder.clear();
+      if (this.source) this.holder.add(this.source);
+    }
+    this.object.visible = f1(p, 'visible', 1) >= 0.5;
+    const o = this.object;
+    const curve = this.path?.curve;
+    if (!curve) {
+      o.position.set(0, 0, 0);
+      o.quaternion.identity();
+      return;
+    }
+    const loop = f1(p, 'loop', 1) >= 0.5 || !!this.path?.closed;
+    let u = f1(p, 'progress') + f1(p, 'speed') * (ctx.keyT ?? ctx.local);
+    u = loop ? u - Math.floor(u) : THREE.MathUtils.clamp(u, 0, 1);
+    const at = curve.getPointAt(u);
+    const fwd = curve.getTangentAt(u).normalize();
+    const align = Math.round(f1(p, 'align', 1));
+    if (align === 2 && Math.hypot(fwd.x, fwd.z) > 1e-6) fwd.setY(0).normalize();
+    const up0 = Math.abs(fwd.y) > 0.999 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(up0, fwd).normalize();
+    const up = new THREE.Vector3().crossVectors(fwd, right);
+    const off = v3(p, 'pathOffset', [0, 0, 0]);
+    // offset: right, up, forward relative to the direction of travel (like the Camera's path offset)
+    o.position.copy(at).addScaledVector(right, -off[0]).addScaledVector(up, off[1]).addScaledVector(fwd, off[2]);
+    if (align === 0) o.quaternion.identity();
+    else {
+      // +Z along the path (three's convention for lookAt on objects), then turn the chosen front onto it
+      o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd));
+      const front = Math.round(f1(p, 'front'));
+      o.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), FRONT_TURN[front] ?? 0));
+      const roll = f1(p, 'roll') * DEG;
+      if (roll) o.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(fwd, roll));
+    }
+  }
+
+  dispose(): void {
+    this.holder.clear();
   }
 }

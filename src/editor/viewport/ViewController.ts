@@ -9,6 +9,7 @@ import type { GraphNode, ParamValues, Project } from '../../engine/project';
 import { keyTimeNow } from '../keyTime';
 import { canvas, engine, transport } from '../runtime';
 import { beginGesture, endGesture, useEditor } from '../store/store';
+import { PathEditor, type PathTool } from './PathEditor';
 
 export type Tool = 'translate' | 'rotate' | 'scale';
 export interface ViewUi {
@@ -21,6 +22,10 @@ export interface ViewUi {
   /** the frame has a 3D render (navigation and gizmos apply) */
   has3D: boolean;
   hasCamera: boolean;
+  /** the frame has a Render 2D (the path tools work on it) */
+  has2D: boolean;
+  /** path tools: edit points, pen, pencil */
+  pathTool: PathTool;
 }
 
 const DEG = Math.PI / 180;
@@ -56,7 +61,8 @@ const isTextEntry = (el: Element | null) =>
   !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'button', 'color'].includes((el as HTMLInputElement).type)) || (el as HTMLElement).isContentEditable || !!el.closest('.cm-editor'));
 
 export class ViewController {
-  readonly ui: ViewUi = { mode: 'camera', tool: 'translate', space: 'world', grid: true, status: '', has3D: false, hasCamera: false };
+  readonly ui: ViewUi = { mode: 'camera', tool: 'translate', space: 'world', grid: true, status: '', has3D: false, hasCamera: false, has2D: false, pathTool: 'edit' };
+  readonly paths: PathEditor;
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 2000);
   /** Shift+A menu requests (the React side shows the menu) */
   onAddMenu: ((x: number, y: number) => void) | null = null;
@@ -124,6 +130,7 @@ export class ViewController {
     this.svg.appendChild(this.guide);
     this.svg.style.display = 'none';
     el.appendChild(this.svg);
+    this.paths = new PathEditor(el, (pathTool) => this.emit({ pathTool }), () => this.setMode('free'));
 
     const on = (t: EventTarget, type: string, fn: (e: Event) => void, opts?: AddEventListenerOptions) => {
       t.addEventListener(type, fn, opts);
@@ -134,6 +141,10 @@ export class ViewController {
     on(el, 'pointerup', (e) => this.onUp(e as PointerEvent));
     on(el, 'pointerenter', () => (this.hovered = true));
     on(el, 'pointerleave', () => (this.hovered = false));
+    on(el, 'dblclick', (e) => {
+      const m = this.px(e as MouseEvent);
+      if (!this.modal && this.paths.onDouble(m.x, m.y)) e.preventDefault();
+    });
     on(el, 'wheel', (e) => this.onWheel(e as WheelEvent), { passive: false });
     on(el, 'contextmenu', (e) => e.preventDefault());
     // capture: runs before the app-wide shortcuts (Space = play) so a modal operator can own its keys
@@ -146,6 +157,7 @@ export class ViewController {
     this.tc.detach();
     this.tc.dispose();
     this.svg.remove();
+    this.paths.dispose();
     engine.editorView = null;
   }
 
@@ -230,7 +242,8 @@ export class ViewController {
   frame(): void {
     const cam = engine.lastCamera;
     const camId = this.sceneCameraId();
-    this.emit({ has3D: !!cam, hasCamera: !!camId });
+    this.paths.frame();
+    this.emit({ has3D: !!cam, hasCamera: !!camId, has2D: this.paths.has2D(), ...(this.modal ? {} : { status: this.paths.status() }) });
     const st = useEditor.getState();
     const sel = st.selectedNodeId;
     const f = sel ? findNode(st.project, sel) : null;
@@ -239,7 +252,7 @@ export class ViewController {
     const inFrame = !!sel && (engine.frameObjects.has(sel) || engine.frameCameras.has(sel) || engine.frameFields.has(sel));
 
     // gizmo follows the selected object unless it is being dragged
-    if (cam && inFrame && p && TRANSFORMABLE.has(type) && !this.modal && (type !== 'camera' || this.ui.mode === 'free')) {
+    if (cam && inFrame && p && TRANSFORMABLE.has(type) && !this.modal && !this.paths.busy && (type !== 'camera' || this.ui.mode === 'free')) {
       if (this.gizmoNode !== sel) {
         this.tc.attach(this.proxy);
         this.gizmoNode = sel;
@@ -414,6 +427,10 @@ export class ViewController {
       else this.cancelModal();
       return;
     }
+    if (e.button !== 1 && this.paths.onDown(e, this.mouse.x, this.mouse.y)) {
+      e.preventDefault();
+      return;
+    }
     const navBtn = e.button === 1 || (e.button === 0 && e.altKey);
     if (navBtn) {
       if (!this.canNavigate()) return;
@@ -436,6 +453,7 @@ export class ViewController {
       this.updateModal();
       return;
     }
+    if (!this.nav && this.paths.onMove(e, m.x, m.y)) return;
     if (!this.nav) return;
     const n = this.nav;
     const dx = m.x - n.last.x;
@@ -454,6 +472,7 @@ export class ViewController {
   }
 
   private onUp(e: PointerEvent) {
+    if (this.paths.onUp(e)) return;
     if (this.nav) {
       this.nav = null;
       if (this.el.hasPointerCapture(e.pointerId)) this.el.releasePointerCapture(e.pointerId);
@@ -514,6 +533,11 @@ export class ViewController {
   private onKey(e: KeyboardEvent) {
     if (this.modal) return this.modalKey(e);
     if (!this.hovered || isTextEntry(document.activeElement) || isTextEntry(e.target as Element)) return;
+    if (this.paths.onKey(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     const st = useEditor.getState();
     const sel = st.selectedNodeId;
     const f = sel ? findNode(st.project, sel) : null;

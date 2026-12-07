@@ -313,6 +313,15 @@ button.primary:hover { background: #7d5ce8; }
 .vp-status { position: absolute; left: 8px; right: 8px; bottom: 40px; z-index: 2; font: 11px ui-monospace, monospace; color: #fff; background: rgba(0, 0, 0, 0.6); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
 .vp-guide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .vp-guide line { stroke: #fff; stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.8; }
+.vp-paths { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: visible; }
+.vp-paths .curve { fill: none; stroke: #4fc3ff; stroke-width: 1.5; opacity: 0.9; }
+.vp-paths .band { stroke: #4fc3ff; stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.8; }
+.vp-paths .handle { stroke: #ffb347; stroke-width: 1; }
+.vp-paths .knob { fill: #ffb347; stroke: #000; stroke-width: 1; }
+.vp-paths .pt { fill: #fff; stroke: #1a6fb0; stroke-width: 1.5; }
+.vp-paths .pt.first { stroke: #50d070; }
+.vp-paths .pt.sel { fill: #4fc3ff; stroke: #fff; }
+.vp-paths .pt.hover, .vp-paths .knob.hover { stroke: #ffea00; stroke-width: 2; }
 .vp-menu-catch { position: absolute; inset: 0; z-index: 3; }
 .vp-menu { position: absolute; z-index: 4; min-width: 150px; max-height: calc(100% - 8px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); font-size: 12px; }
 .vp-menu .title { font-weight: 600; padding: 2px 6px 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }

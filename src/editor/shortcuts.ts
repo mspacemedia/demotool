@@ -84,6 +84,22 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: 'Viewport paths (2D Path, 3D Spline)',
+    items: [
+      ['P', 'Pen: click = corner, drag = smooth'],
+      ['Shift+P', 'Pencil (2D freehand)'],
+      ['Click the first point', 'Close the path'],
+      ['Enter / Esc / right-click', 'Finish the path'],
+      ['Drag a point / handle', 'Move it'],
+      ['Alt+drag a handle', 'Break the point'],
+      ['Alt+drag / Alt+click a 2D point', 'Smooth handles / sharp corner'],
+      ['Double-click the line', 'Add a point'],
+      ['Delete / X', 'Remove selected points'],
+      ['Shift+click / Ctrl+A', 'Add to selection / all points'],
+      ['Ctrl while dragging', 'Snap'],
+    ],
+  },
+  {
     title: 'Library',
     items: [
       ['Type', 'Search'],

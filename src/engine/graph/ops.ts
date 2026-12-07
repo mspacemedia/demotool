@@ -10,6 +10,8 @@ export function makeNode(type: string, opts: { name?: string; data?: Record<stri
   if (type === 'text' && data.text === undefined) data.text = 'DEMO';
   if (type === 'text2d' && data.text === undefined) data.text = 'HELLO';
   if (type === 'textShape' && data.text === undefined) data.text = 'MOTION';
+  // a new Path 2D starts as a gentle S-curve to edit (the pen tool makes its own points)
+  if (type === 'path2d' && data.pointCount === undefined) (data.pointCount = 4), (data.pointModes = [1, 1, 1, 1]);
   if (type === 'scroller' && data.text === undefined) data.text = 'HELLO SCENE!   THIS IS A SINE SCROLLER MADE WITH DEMOTOOL...   GREETINGS TO EVERYONE AT THE PARTY!   ';
   const node: GraphNode = { id: newId('node'), type, name: opts.name, params: {}, data, pos: opts.pos };
   node.params = syncParams(paramSpecs(node), {});

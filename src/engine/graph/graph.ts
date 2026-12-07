@@ -1,4 +1,6 @@
 import { param, type ParamSpec } from '../paramSpec';
+import { defaultPathPoint } from '../shape2d/bezier';
+import { pointCount } from './points';
 import { modelMotions } from '../modelMotion';
 import { C64_NAMES, MACHINE_NAMES } from '../render/retroMachines';
 import { PIN_MODES } from '../physics/cloth';
@@ -8,6 +10,7 @@ import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
 import { connectParams, physics2dParams, pinParams, ropeParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
+import { PATH_ALIGN, PATH_FRONT } from '../render/geometry/nodes';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
@@ -667,6 +670,24 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('faces', 'int', 0, { options: FACES, tooltip: 'Backface culling: which sides of each triangle are drawn' }),
     ],
   },
+  followPath: {
+    type: 'followPath',
+    label: 'Follow path',
+    category: '3d',
+    // object: what moves (wire it only through here); path: the Spline it moves along
+    inputs: { object: { type: 'object' }, path: { type: 'spline' } },
+    outputs: { object: 'object' },
+    params: [
+      param('progress', 'float', 0, { min: 0, max: 1, header: 'Path', tooltip: 'Where along the path the object is (0 = its start, 1 = its end). Keyframe it to move' }),
+      param('speed', 'float', 0, { min: -2, max: 2, tooltip: 'Trips along the whole path per second, added to the progress (0 = only the progress moves it)' }),
+      param('loop', 'float', 1, { toggle: true, tooltip: 'Past the end, start again from the beginning (otherwise stop at the end). Closed splines always loop' }),
+      param('align', 'int', 1, { options: PATH_ALIGN, tooltip: 'Turn the object to face where it is going' }),
+      param('front', 'int', 0, { options: PATH_FRONT, tooltip: "Which of the object's own axes is its front (glTF models usually face +Z)" }),
+      param('roll', 'float', 0, { min: -180, max: 180, ...deg, tooltip: 'Turn about the direction of travel (bank)' }),
+      param('pathOffset', 'vec3', [0, 0, 0], { min: -5, max: 5, label: 'offset', tooltip: 'Move beside the path: right, up, forward, relative to the direction of travel' }),
+      param('visible', 'float', 1, { toggle: true }),
+    ],
+  },
   fracture: {
     type: 'fracture',
     label: 'Fracture',
@@ -964,9 +985,11 @@ Object.assign(NODE_TYPES, {
     param('to', 'vec2', [200, 0], { min: -1000, max: 1000, ...px }),
   ], false, true),
   path2d: {
-    ...shape2dNode('path2d', 'Spline path', [
-      param('unitScale', 'float', 100, { min: 1, max: 1000, ...px, header: 'Path', label: 'pixels per unit', tooltip: "The spline's x / y in reference pixels (its z is ignored)" }),
-      param('samples', 'int', 128, { min: 2, max: 1024, step: 1, tooltip: 'Points along the curve' }),
+    ...shape2dNode('path2d', 'Path', [
+      param('closed', 'float', 0, { toggle: true, header: 'Path', tooltip: 'Join the last point back to the first. Closed paths can be filled' }),
+      param('detail', 'float', 1.5, { min: 0.2, max: 6, tooltip: 'How finely the curves are drawn' }),
+      param('unitScale', 'float', 100, { min: 1, max: 1000, ...px, header: 'Wired spline', label: 'pixels per unit', tooltip: "When a Spline is wired in (instead of drawing points): its x / y in reference pixels (its z is ignored)" }),
+      param('samples', 'int', 128, { min: 2, max: 1024, step: 1, tooltip: 'Points along a wired spline' }),
     ], false, true),
     inputs: { spline: { type: 'spline' } },
   },
@@ -1097,9 +1120,24 @@ export function paramSpecs(node: GraphNode): ParamSpec[] {
       }),
     ])];
   }
+  if (node.type === 'path2d') {
+    // anchor and in / out handles per point (data.pointCount), drawn with the pen tool in the viewport
+    const n = pointCount(node);
+    const pts: ParamSpec[] = [];
+    for (let i = 0; i < n; i++) {
+      const d = defaultPathPoint(i, n);
+      pts.push(
+        param(`pt${i + 1}`, 'vec2', d.a, { min: -1000, max: 1000, unit: 'px', label: `point ${i + 1}`, ...(i === 0 ? { header: 'Points' } : {}) }),
+        param(`hin${i + 1}`, 'vec2', d.hin, { min: -500, max: 500, unit: 'px', label: 'in', tooltip: 'Handle towards the previous point, relative to the point' }),
+        param(`hout${i + 1}`, 'vec2', d.hout, { min: -500, max: 500, unit: 'px', label: 'out', tooltip: 'Handle towards the next point, relative to the point' }),
+      );
+    }
+    const at = base.findIndex((p) => p.name === 'unitScale');
+    base = [...base.slice(0, at), ...pts, ...base.slice(at)];
+  }
   if (node.type === 'spline') {
     // one point param per control point (data.pointCount), so every point can be keyframed
-    const n = Math.max(2, Math.min(32, Math.round(Number(node.data.pointCount ?? 4)) || 4));
+    const n = pointCount(node);
     const pts: ParamSpec[] = [];
     for (let i = 0; i < n; i++) pts.push(param(`p${i + 1}`, 'vec3', defaultSplinePoint(i, n), { min: -20, max: 20, label: `point ${i + 1}`, ...(i === 0 ? { header: 'Points' } : {}) }));
     base = [...pts, ...base];

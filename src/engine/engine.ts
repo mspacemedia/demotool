@@ -9,7 +9,7 @@ import { ObjectSdf, sdfKey } from './fieldShape';
 import { MirrorRenderer } from './render/mirror';
 import { isSurfaceMesh } from './render/outline';
 import { ParticleColliders } from './render/particleColliders';
-import { LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
+import { FollowPathRuntime, LatheRuntime, SplineRuntime, SweepRuntime, TerrainRuntime, type SplineRef } from './render/geometry/nodes';
 import { ClothRuntime, FractureRuntime, MetaballRuntime, MorphRuntime, TrailRuntime } from './render/geometry/nodes2';
 import { rangeLevelAt, SPECTRUM_RATE } from './audio';
 import type { ModContext } from './modulation';
@@ -38,7 +38,7 @@ import { textPaths } from './shape2d/text';
 import { LOOK_PARAMS_2D } from './shape2d/params';
 import { loadRapier2D, rapier2d } from './physics/rapier2d';
 import { PhysicsSim2D, throughLines, type Sim2DFlags, type Sim2DHost } from './physics/sim2d';
-import type { Path2, Shape2 } from './shape2d/types';
+import type { Affine, Path2, Shape2 } from './shape2d/types';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
 import { onFontLoaded, registerFont } from './render/text';
 import { beatAt } from './transport';
@@ -259,6 +259,9 @@ export class Engine {
   readonly frameFields = new Set<string>();
   /** Object-shaped fields drawn this frame: the object and where the field puts it (for the Viewport wireframe) */
   readonly frameFieldShapes = new Map<string, { root: THREE.Object3D; world: THREE.Matrix4 }>();
+  /** 2D: where the first shape of each 2D node ended up in the last Render 2D (shape space -> Render 2D space), and that render's camera (Render 2D space -> clip space), for the viewport's path and shape tools */
+  readonly frameShapeXf = new Map<string, Affine>();
+  frame2DView: THREE.Matrix4 | null = null;
   /** The camera the last 3D render actually used, and the scene camera it would have used. */
   lastCamera: THREE.PerspectiveCamera | null = null;
   lastSceneCamera: THREE.PerspectiveCamera | null = null;
@@ -452,6 +455,7 @@ export class Engine {
       else if (node.type === 'metaballs') rt = new MetaballRuntime();
       else if (node.type === 'fracture') rt = new FractureRuntime();
       else if (node.type === 'cloth') rt = new ClothRuntime();
+      else if (node.type === 'followPath') rt = new FollowPathRuntime();
       else return null;
       this.objectRuntimes.set(node.id, rt);
     }
@@ -776,6 +780,8 @@ export class Engine {
       this.frameCameras.clear();
       this.frameFields.clear();
     this.frameFieldShapes.clear();
+      this.frameShapeXf.clear();
+      this.frame2DView = null;
       this.lastCamera = this.lastSceneCamera = null;
     }
   }
@@ -986,6 +992,7 @@ export class Engine {
     if (rt instanceof TerrainRuntime) this.feedTerrain(scene, node, rt, params, ctx);
     if (rt instanceof MorphRuntime) (rt.from = this.objectInput(scene, node.id, 'from', ctx)), (rt.to = this.objectInput(scene, node.id, 'to', ctx));
     if (rt instanceof FractureRuntime) rt.source = this.objectInput(scene, node.id, 'object', ctx);
+    if (rt instanceof FollowPathRuntime) (rt.source = this.objectInput(scene, node.id, 'object', ctx)), (rt.path = this.splineInput(scene, node.id, 'path', ctx));
     if (rt instanceof TrailRuntime) rt.leaderAt = this.leaderFn(scene, node.id, ctx);
     if (rt instanceof ClothRuntime) {
       const fieldNodes = this.fieldNodes(scene, node.id);
@@ -1193,6 +1200,8 @@ export class Engine {
     } finally {
       this.evaluatingShapes.delete(node.id);
     }
+    // remember which node made each shape (the viewport finds a selected shape's place in the picture by it)
+    if (out.some((s) => !s.src)) out = out.map((s) => (s.src ? s : { ...s, src: node.id }));
     if (this.shapeMemo.size > 4000) this.shapeMemo.clear();
     this.shapeMemo.set(key, out);
     return out;
@@ -1335,7 +1344,10 @@ export class Engine {
     const background = this.inputImage(scene, node.id, 'background', ctx);
     // rope links drawn as a line aren't drawn themselves
     const shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat().filter((s) => !s.body?.hidden);
-    return rt.r2d.render(this.renderer, this.pass, shapes, p, background);
+    const tex = rt.r2d.render(this.renderer, this.pass, shapes, p, background);
+    for (const s of shapes) if (s.src && !this.frameShapeXf.has(s.src)) this.frameShapeXf.set(s.src, s.xf);
+    this.frame2DView = rt.r2d.lastView;
+    return tex;
   }
 
   /** One of a Render 3D's extra outputs (see render/passes3d.ts), for the frame just rendered. */
@@ -1792,6 +1804,8 @@ export class Engine {
     this.frameCameras.clear();
     this.frameFields.clear();
     this.frameFieldShapes.clear();
+      this.frameShapeXf.clear();
+      this.frame2DView = null;
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();
@@ -1984,6 +1998,8 @@ export class Engine {
     this.frameCameras.clear();
     this.frameFields.clear();
     this.frameFieldShapes.clear();
+      this.frameShapeXf.clear();
+      this.frame2DView = null;
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();

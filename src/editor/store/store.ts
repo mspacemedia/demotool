@@ -7,6 +7,7 @@ import { resolveParams } from '../../engine/params';
 import type { ParamSpec } from '../../engine/paramSpec';
 import * as ops from '../../engine/graph/ops';
 import * as links from '../../engine/graph/links';
+import * as points from '../../engine/graph/points';
 import type { Scene } from '../../engine/project';
 import { MASTER_SCOPE, newId, paramPath, timelineEnd, type AssetRef, type Clip, type Curve, type GraphNode, type Project } from '../../engine/project';
 import type { AudioClip } from '../../engine/audioMix';
@@ -65,6 +66,10 @@ export interface EditorState {
   /** node-graph editing */
   addNode(sceneId: string, type: string, opts?: { name?: string; data?: Record<string, unknown>; pos?: [number, number] }): void;
   setNodePos(nodeId: string, pos: [number, number]): void;
+  /** control points of a Spline / Path 2D: insert (values by the point's param names, in order), remove, reverse; later points' keys move with them */
+  insertPoint(nodeId: string, at: number, values: number[][], mode?: number): void;
+  removePoint(nodeId: string, at: number): void;
+  reversePoints(nodeId: string): void;
   connectPorts(sceneId: string, from: string, fromPort: string, to: string, toPort: string): void;
   disconnectEdge(sceneId: string, edgeId: string): void;
   tidyGraph(sceneId: string): void;
@@ -393,6 +398,21 @@ export const useEditor = create<EditorState>()(
           const node = ops.makeNode(type, opts);
           sc.graph.nodes.push(node);
           s.selectedNodeId = node.id;
+        }),
+      insertPoint: (nodeId, at, values, mode) =>
+        edit('', (p) => {
+          const f = findNode(p as Project, nodeId);
+          if (f) points.insertPoint(p as Project, f.sceneId, f.node as GraphNode, at, values, mode);
+        }),
+      removePoint: (nodeId, at) =>
+        edit('', (p) => {
+          const f = findNode(p as Project, nodeId);
+          if (f) points.removePoint(p as Project, f.sceneId, f.node as GraphNode, at);
+        }),
+      reversePoints: (nodeId) =>
+        edit('', (p) => {
+          const f = findNode(p as Project, nodeId);
+          if (f) points.reversePoints(p as Project, f.sceneId, f.node as GraphNode);
         }),
       setNodePos: (nodeId, pos) =>
         edit(`pos:${nodeId}`, (p) => {

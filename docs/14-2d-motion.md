@@ -41,7 +41,7 @@ Colours are drawn exactly as picked; there is no tone mapping. A **brightness** 
 | **Polygon** | **sides**, **radius** |
 | **Star** | **points**, **radius**, **inner radius** (depth of the points) |
 | **Line** | **from**, **to** (open: drawn with its stroke) |
-| **Spline path** | the [Spline](05-3d.md) wired into it, drawn in 2D: **pixels per unit** scales its x / y; **samples** sets the smoothness. A closed spline can be filled. Key the spline's points to animate the outline. |
+| **Path** | a Bezier path you draw: anchor points, each with an **in** and **out** handle (relative to the point), joined by curves. **closed** joins the end back to the start (turn **fill** on to fill it); **detail** sets how finely curves are drawn. Draw and edit it in the Viewport (see [Drawing paths](#drawing-paths)). Every point and handle is a param, so keying them morphs the shape. Wire a [Spline](05-3d.md#splines) into its `spline` input to draw that instead (**pixels per unit** scales its x / y, **samples** sets the smoothness). |
 | **Text shape** | text and font (in the Inspector, the same fonts as 3D Text), **font size**, **tracking**, **line height**, **align**. Letters are true outlines: they can be filled with gradients, stroked and dashed, and their holes stay holes. **per letter** makes every letter its own shape around its own centre: wire it into a Group 2D with effectors to animate the letters one by one. |
 
 Every shape has the same **Transform** and **style** groups:
@@ -54,6 +54,27 @@ Every shape has the same **Transform** and **style** groups:
 | **Layer** | **opacity**, **brightness**, **blend** (normal, add, screen, multiply, subtract) with the shapes drawn before it |
 
 Fills use the even-odd rule: a path inside another one is a hole.
+
+## Drawing paths
+The Viewport has path tools next to the gizmo buttons: **⬚** edit, **✒** pen (**P**) and **✎** pencil (**Shift+P**). They work on the Render 2D the Viewport shows.
+
+**Pen.** Click to put down a corner point; click and drag to pull out smooth handles (the drag sets the direction the curve leaves the point). Click the first point to close the path, or press **Enter**, **Esc** or right-click to finish it open. With nothing to continue, the first click makes a new **Path** node wired into the scene's Render 2D. To carry on an open path, click one of its end points with the pen. Clicking the line of the selected path with the pen adds a point there.
+
+**Pencil.** Drag to draw freehand. When you let go, the stroke becomes a Path with as few smooth points as keep its shape; ending near where you started closes and fills it.
+
+**Editing.** Select a Path (click its line in the Viewport, or select it in the Graph) and its points show:
+
+| Do | To |
+|---|---|
+| Drag a point | Move it (Shift+click picks several to move together, **Ctrl+A** picks all) |
+| Drag a handle | Bend the curve. The opposite handle turns with it (a smooth point) |
+| **Alt**+drag a handle | Break the point: the handles move on their own |
+| **Alt**+drag a point | Pull out new smooth handles; **Alt**+click makes it a sharp corner |
+| Double-click the line | Add a point there, keeping the curve's shape |
+| **Delete** / **X** | Remove the selected points |
+| Hold **Ctrl** | Snap to a 10 px grid |
+
+Edits are one undo step each, and like the 3D gizmos they set a key at the playhead when the point is already animated, so you can morph a path by moving the playhead and dragging. The Inspector's **Points** row adds or removes the last point and **⇄** reverses the path's direction (handy before a Trim path or Along path). Inserting or removing a point keeps the other points' keyframes with them.
 
 ## Group 2D
 Draws the shapes wired into it in order, moved, turned and scaled together (its own **Transform**), and faded by its **opacity**. [Effectors](#effectors) wired into its **effectors** input act on each shape around its own centre: shape 1 is copy 1, and so on. Use this for the letters of a per-letter Text shape.

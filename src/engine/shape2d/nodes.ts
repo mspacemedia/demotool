@@ -9,6 +9,8 @@ import { CHAIN_TYPES, connect, follow, poseOf, type Pose } from './chains';
 import { MODIFIER_TYPES, modifyShapes } from './modifiers';
 import { pin, rope } from './physicsNodes';
 import { throughLines } from '../physics/sim2d';
+import { pointCount } from '../graph/points';
+import { flattenBezier, type BezierPoint, type V2 } from './bezier';
 
 export { strokeStyleOf, styledShape, transformOf } from './style';
 
@@ -35,6 +37,20 @@ export interface TextOutlines {
   letters?: { paths: Path2[]; key: string; cx: number; cy: number }[];
 }
 
+
+/** A Path 2D's own points (drawn with the pen tool). */
+export function bezierPoints(node: { type: string; data: Record<string, unknown> }, p: ParamValues): BezierPoint[] {
+  const n = pointCount(node);
+  const out: BezierPoint[] = [];
+  for (let i = 1; i <= n; i++) out.push({ a: (p[`pt${i}`] ?? [0, 0]) as V2, hin: (p[`hin${i}`] ?? [0, 0]) as V2, hout: (p[`hout${i}`] ?? [0, 0]) as V2 });
+  return out;
+}
+
+function bezierOf(node: GraphNode, p: ParamValues): Path2 | null {
+  const pts = bezierPoints(node, p);
+  if (pts.length < 2) return null;
+  return flattenBezier(pts, f1(p, 'closed') >= 0.5, Math.max(0.2, f1(p, 'detail', 1.5)));
+}
 
 /** The outline of a primitive shape node (in its own space), and a key that names it. */
 export function primitivePaths(type: string, p: ParamValues): { paths: Path2[]; key: string } | null {
@@ -237,7 +253,7 @@ export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInpu
     }
     case 'path2d': {
       const samples = Math.max(2, Math.round(f1(p, 'samples', 128)));
-      const path = inputs.splinePath?.('spline', f1(p, 'unitScale', 100), samples) ?? null;
+      const path = inputs.splinePath?.('spline', f1(p, 'unitScale', 100), samples) ?? bezierOf(node, p);
       if (!path) return [];
       return styledShape(p, [path], pathsKey([path]));
     }

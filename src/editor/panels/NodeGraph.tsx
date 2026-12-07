@@ -68,14 +68,43 @@ function wireGeometry(scene: Scene, prevId: string | null, type: string) {
   const id = st.selectedNodeId;
   const fresh = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
   const prev = fresh.graph.nodes.find((n) => n.id === prevId);
+  if (type === 'followPath' && id) return wireFollowPath(fresh, id, prev);
   if (!id || !prev) return wireObject(fresh, id, type);
   const has = (node: string, port: string) => fresh.graph.edges.some((e) => e.to === node && e.toPort === port);
-  if (type === 'spline') {
+  if (type === 'spline' && prev.type === 'followPath') st.connectPorts(scene.id, id, 'spline', prev.id, 'path');
+  else if (type === 'spline') {
     if (prev.type === 'sweep') st.connectPorts(scene.id, id, 'spline', prev.id, has(prev.id, 'path') ? 'profile' : 'path');
     else if (prev.type === 'lathe') st.connectPorts(scene.id, id, 'spline', prev.id, 'profile');
     else if (prev.type === 'camera') st.connectPorts(scene.id, id, 'spline', prev.id, has(prev.id, 'path') ? 'targetPath' : 'path');
   } else if (prev.type === 'spline' && (type === 'sweep' || type === 'lathe')) st.connectPorts(scene.id, prev.id, 'spline', id, type === 'sweep' ? 'path' : 'profile');
   wireObject(fresh, id, type);
+}
+/**
+ * Follow path: takes the selected 3D object's place (the object moves into it), and gets a new Spline to move
+ * along, unless a Spline was selected (then that is the path).
+ */
+function wireFollowPath(scene: Scene, id: string, prev: GraphNode | undefined) {
+  const st = useEditor.getState();
+  const pos = scene.graph.nodes.find((n) => n.id === id)?.pos ?? [0, 0];
+  if (prev?.type === 'spline') st.connectPorts(scene.id, prev.id, 'spline', id, 'path');
+  else if (prev && NODE_TYPES[prev.type]?.outputs.object === 'object') {
+    for (const e of scene.graph.edges.filter((x) => x.from === prev.id && x.fromPort === 'object')) {
+      st.disconnectEdge(scene.id, e.id);
+      st.connectPorts(scene.id, id, 'object', e.to, e.toPort);
+    }
+    st.connectPorts(scene.id, prev.id, 'object', id, 'object');
+  }
+  const after = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
+  if (!after.graph.edges.some((e) => e.from === id)) {
+    const r3d = after.graph.nodes.find((n) => n.type === 'render3d');
+    if (r3d) st.connectPorts(scene.id, id, 'object', r3d.id, 'objects');
+  }
+  if (prev?.type !== 'spline') {
+    st.addNode(scene.id, 'spline', { pos: [pos[0] - 220, pos[1] + 120] });
+    const spline = useEditor.getState().selectedNodeId;
+    if (spline) st.connectPorts(scene.id, spline, 'spline', id, 'path');
+    st.selectNode(id);
+  }
 }
 /** 2D shapes: into the selected Group / Duplicator, else the scene's Render 2D; a selected shape goes into a new Group / Duplicator. */
 /** Nodes that put out 2D shapes; wrappers take a selected shape's place (Group, Duplicator, modifiers, Follow). */
@@ -158,7 +187,7 @@ function wireField(scene: Scene, prevId: string | null) {
 }
 
 const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b', effector: '#ffcf6b' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '✒', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌', followPath: '⤳' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;

@@ -154,7 +154,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:polygon2d', '2D', 'Polygon', 'Triangle, square, hexagon… any number of sides', '⬡', NODE_ICON.d2);
   node('type:star2d', '2D', 'Star', 'A star with any number of points', '★', NODE_ICON.d2);
   node('type:line2d', '2D', 'Line', 'A straight line between two points', '╱', NODE_ICON.d2);
-  node('type:path2d', '2D', 'Spline path', 'A Spline node drawn as a 2D line or filled shape', '∿', NODE_ICON.d2);
+  node('type:path2d', '2D', 'Path', 'A Bezier path you draw with the pen tool (P in the viewport), or a wired Spline, as a line or filled shape', '✒', NODE_ICON.d2);
   node('type:textShape', '2D', 'Text shape', 'Text as vector outlines: fill, gradient, stroke; copy it with a Duplicator', 'A', NODE_ICON.d2);
   node('type:group2d', '2D', 'Group 2D', 'Move, turn, scale and fade several shapes together', '⧉', NODE_ICON.d2);
   node('type:duplicator', '2D', 'Duplicator', 'Copies of shapes on a grid, line, circle, path, random or inside a shape, with steps, jitter and a reveal', '⁂', NODE_ICON.d2);
@@ -186,7 +186,8 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:light', '3D', 'Light', 'Directional, point, spot, ambient or hemisphere', '☀', NODE_ICON.d3);
   node('type:array', '3D', 'Array', 'Copies of an object: line, grid, circle, spiral…', '⁂', NODE_ICON.d3);
   node('type:particles', '3D', 'Particles', 'Emitter with gravity, turbulence and beat bursts', '✶', NODE_ICON.d3);
-  node('type:spline', '3D', 'Spline', 'A path through points: for Sweep, Lathe and camera flights, or drawn as a glowing line', '∿', NODE_ICON.d3);
+  node('type:spline', '3D', 'Spline', 'A path through points: for Sweep, Lathe, camera flights and Follow path, or drawn as a glowing line. Select it to edit its points in the viewport', '∿', NODE_ICON.d3);
+  node('type:followPath', '3D', 'Follow path', 'Moves an object along a Spline, facing where it goes: wraps the selected object', '⤳', NODE_ICON.d3);
   node('type:sweep', '3D', 'Sweep', 'A tube, ribbon or bar along a spline: twist, taper, grow it along the path', '⌇', NODE_ICON.d3);
   node('type:lathe', '3D', 'Lathe', 'Vases, bowls and goblets: an outline turned around an axis', '⚱', NODE_ICON.d3);
   node('type:terrain', '3D', 'Terrain', 'Landscape from noise, a height image or the music (audio waterfall); scrolls for endless flights', '⛰', NODE_ICON.d3);

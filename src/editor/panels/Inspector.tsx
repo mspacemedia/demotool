@@ -1,3 +1,4 @@
+import { POINT_LISTS, pointCount } from '../../engine/graph/points';
 import { createContext, Fragment, useContext, useEffect, useState } from 'react';
 import { BUILTIN_FONTS, DEFAULT_FONT } from '../../engine/render/text';
 import { TrackerFilter } from './TrackerFilter';
@@ -511,7 +512,7 @@ function NodeData({ project, scope, node }: { project: Project; scope: string; n
       )}
       {node.type === 'shader' && <ChannelsEditor project={project} scope={scope} node={node} />}
       {isSignalType(node.type) && <SignalPanel project={project} scope={scope} node={node} />}
-      {node.type === 'spline' && <SplinePoints node={node} />}
+      {(node.type === 'spline' || node.type === 'path2d') && <SplinePoints node={node} />}
       {engine.nodeNote(node.id) && <p className="muted small">{engine.nodeNote(node.id)}</p>}
     </>
   );
@@ -865,24 +866,27 @@ export function Inspector({ hideClips = false }: { hideClips?: boolean } = {}) {
 
 /** Number of control points of a Spline (each is a keyframeable param). */
 function SplinePoints({ node }: { node: GraphNode }) {
-  const n = Math.max(2, Math.min(32, Math.round(Number(node.data.pointCount ?? 4)) || 4));
-  const set = (k: number) => {
+  const def = POINT_LISTS[node.type];
+  const n = pointCount(node);
+  const is2D = node.type === 'path2d';
+  const add = () => {
     const st = useEditor.getState();
-    st.setNodeData(node.id, { pointCount: Math.max(2, Math.min(32, k)) });
-    if (k > n) {
-      // the new point continues the line from the last two
-      const last = node.params[`p${n}`] ?? [0, 0, 0];
-      const prev = node.params[`p${n - 1}`] ?? [0, 0, 0];
-      st.setParam(node.id, `p${n + 1}`, last.map((v, i) => Math.round((v + (v - prev[i])) * 100) / 100), 0);
-    }
+    // the new point continues the line from the last two
+    const name = is2D ? (i: number) => `pt${i + 1}` : (i: number) => `p${i + 1}`;
+    const last = node.params[name(n - 1)] ?? (is2D ? [0, 0] : [0, 0, 0]);
+    const prev = node.params[name(n - 2)] ?? last.map((v) => v - (is2D ? 100 : 1));
+    const next = last.map((v, i) => Math.round((v + (v - prev[i])) * 100) / 100);
+    st.insertPoint(node.id, n, is2D ? [next, [0, 0], [0, 0]] : [next], is2D ? 0 : undefined);
   };
   return (
     <div className="form">
-      <label title="Control points of the spline. Adding one puts it after the last; edit them under Points below">Points</label>
+      <label title={is2D ? 'Anchor points of the path, each with an in and out handle. Draw and edit them in the viewport: select the Path, drag points and handles, P for the pen' : 'Control points of the spline. Edit them in the viewport (select the Spline and drag them, P for the pen) or under Points below'}>Points</label>
       <span>
-        <button aria-label="Remove the last point" title="Remove the last point" onClick={() => set(n - 1)} disabled={n <= 2}>−</button> {n}{' '}
-        <button aria-label="Add a point" title="Add a point after the last" onClick={() => set(n + 1)} disabled={n >= 32}>+</button>
+        <button aria-label="Remove the last point" title="Remove the last point" onClick={() => useEditor.getState().removePoint(node.id, n - 1)} disabled={n <= def.min}>−</button> {n}{' '}
+        <button aria-label="Add a point" title="Add a point after the last" onClick={add} disabled={n >= def.max}>+</button>{' '}
+        <button title="Reverse the direction of the path (its start becomes its end)" onClick={() => useEditor.getState().reversePoints(node.id)} disabled={n < 2}>⇄</button>
       </span>
     </div>
   );
 }
+

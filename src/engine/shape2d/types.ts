@@ -59,6 +59,8 @@ export interface Shape2 {
   index?: number;
   /** copies made by the Duplicator that made this shape */
   count?: number;
+  /** the node that made the shape (set by the engine; the editor's viewport tools use it) */
+  src?: string;
   /** physics settings from a Rope 2D / Pin 2D node (read by the Physics 2D node) */
   body?: BodyTag;
   /** drawn as a line through these bodies' points once the Physics 2D node has moved them (a rope drawn as a line) */
