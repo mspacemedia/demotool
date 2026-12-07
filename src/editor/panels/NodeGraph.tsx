@@ -79,12 +79,27 @@ function wireGeometry(scene: Scene, prevId: string | null, type: string) {
 }
 /** 2D shapes: into the selected Group / Duplicator, else the scene's Render 2D; a selected shape goes into a new Group / Duplicator. */
 const SHAPE_NODES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator']);
+const EFFECTORS = new Set(['effNoise', 'effOscillator', 'effRandom', 'effStagger', 'effStep', 'effLookAt', 'effSpring', 'effSpectrum', 'effBeat', 'effSignal']);
 function wireShape(scene: Scene, prevId: string | null, type: string) {
   const st = useEditor.getState();
   const id = st.selectedNodeId;
   if (!id) return;
   const fresh = useEditor.getState().project.scenes.find((s) => s.id === scene.id) ?? scene;
   const prev = fresh.graph.nodes.find((n) => n.id === prevId);
+  if (EFFECTORS.has(type)) {
+    // into the selected Duplicator / Group 2D (a Spring wraps a selected effector), else the only Duplicator
+    if (type === 'effSpring' && prev && EFFECTORS.has(prev.type)) {
+      for (const e of fresh.graph.edges.filter((x) => x.from === prev.id && x.fromPort === 'effector')) {
+        st.disconnectEdge(scene.id, e.id);
+        st.connectPorts(scene.id, id, 'effector', e.to, e.toPort);
+      }
+      return st.connectPorts(scene.id, prev.id, 'effector', id, 'effector');
+    }
+    const takers = fresh.graph.nodes.filter((n) => n.type === 'duplicator');
+    const target = prev && (prev.type === 'duplicator' || prev.type === 'group2d') ? prev : takers.length === 1 ? takers[0] : undefined;
+    if (target) st.connectPorts(scene.id, id, 'effector', target.id, 'effectors');
+    return;
+  }
   if (type === 'render2d') {
     // a new Render 2D takes the shapes that aren't wired anywhere yet
     for (const n of fresh.graph.nodes) if (SHAPE_NODES.has(n.type) && !fresh.graph.edges.some((e) => e.from === n.id)) st.connectPorts(scene.id, n.id, 'shape', id, 'shapes');
@@ -122,12 +137,13 @@ function wireField(scene: Scene, prevId: string | null) {
   if (!field) return;
   const takers = scene.graph.nodes.filter((n) => n.type === 'array' || n.type === 'particles');
   const prev = scene.graph.nodes.find((n) => n.id === prevId);
+  if (prev && NODE_TYPES[prev.type]?.inputs.falloff) return st.connectPorts(scene.id, field, 'field', prev.id, 'falloff');
   const target = prev && (prev.type === 'array' || prev.type === 'particles' || prev.type === 'render3d') ? prev : takers.length === 1 ? takers[0] : undefined;
   if (target) st.connectPorts(scene.id, field, 'field', target.id, 'fields');
 }
 
-const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂' };
+const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b', effector: '#ffcf6b' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '∿', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;
@@ -429,7 +445,7 @@ function GraphInner() {
         if (id) st.setNodePos(id, pos);
       } else st.addNode(scene.id, arg, { pos });
       if (arg === 'field') wireField(scene, prev);
-      else if (arg === 'render2d' || SHAPE_NODES.has(arg)) wireShape(scene, prev, arg);
+      else if (arg === 'render2d' || SHAPE_NODES.has(arg) || EFFECTORS.has(arg)) wireShape(scene, prev, arg);
       else wireGeometry(scene, prev, arg);
     }
     else if (kind === 'preset') {

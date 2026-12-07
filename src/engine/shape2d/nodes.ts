@@ -1,7 +1,8 @@
 // The 2D nodes as pure functions: params (and wired shapes) at one moment -> a list of shapes.
 import type { GraphNode, ParamValues } from '../project';
-import { DEG, ellipsePaths, hash01, mul, pathsBounds, pathsKey, polygonPath, rectPath, starPath, trs, worldPaths, type Bounds } from './geom';
+import { apply, DEG, ellipsePaths, hash01, mul, pathsBounds, pathsKey, polygonPath, rectPath, starPath, trs, worldPaths, type Bounds } from './geom';
 import { distribute, DIST, MAX_COPIES } from './distribute';
+import { applyEffectors, type CopyState, type Effector } from './effectors';
 import { PAINT, type Affine, type Paint, type Path2, type RGBA, type Shape2, type StrokeStyle } from './types';
 
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
@@ -10,11 +11,22 @@ const vn = (p: ParamValues, k: string, d: number[]) => (p[k] ?? d) as number[];
 /** What a 2D node can read besides its params: shapes wired into a port (one list per wire), and splines. */
 export interface ShapeInputs {
   shapes(port: string): Shape2[][];
+  /** the wired shapes as they are `dt` seconds later (for per-copy time offsets); falls back to now */
+  shapesAt?(port: string, dt: number): Shape2[][];
+  /** effectors wired into a port, in wire order */
+  effectors?(port: string): Effector[];
   /** a wired spline sampled as a 2D path in reference pixels (null when nothing is wired) */
   splinePath?(port: string, unitScale: number, samples: number): Path2 | null;
 }
 
 export const SHAPE_TYPES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator']);
+
+/** Text outlines: all paths, and per letter its paths around its own centre (cx, cy). */
+export interface TextOutlines {
+  paths: Path2[];
+  key: string;
+  letters?: { paths: Path2[]; key: string; cx: number; cy: number }[];
+}
 
 /** The node's own placement (position · rotation · scale around the pivot). */
 export function transformOf(p: ParamValues): Affine {
@@ -102,19 +114,69 @@ export function primitivePaths(type: string, p: ParamValues): { paths: Path2[]; 
   return null;
 }
 
-/** Group: the wired shapes in order, moved / turned / scaled together and faded by the group's opacity. */
-function group(p: ParamValues, lists: Shape2[][]): Shape2[] {
+/** A paint mixed towards a tint colour. */
+function tinted(p: Paint | null, t: [number, number, number], k: number): Paint | null {
+  if (!p) return p;
+  const mix = (c: RGBA): RGBA => [c[0] + (t[0] - c[0]) * k, c[1] + (t[1] - c[1]) * k, c[2] + (t[2] - c[2]) * k, c[3]];
+  return { ...p, a: mix(p.a), b: mix(p.b) };
+}
+
+/** A shape with an effector result applied around its own origin (its position in the parent's space). */
+function withCopy(s: Shape2, c: CopyState, parent: Affine, fade: number): Shape2 {
+  const ox = s.xf[4], oy = s.xf[5];
+  const local: Affine = [s.xf[0], s.xf[1], s.xf[2], s.xf[3], 0, 0];
+  const xf = mul(parent, mul(trs(ox + c.x, oy + c.y, c.rot, c.sx, c.sy), local));
+  const out: Shape2 = { ...s, xf, opacity: s.opacity * c.opacity * fade, index: c.i, count: c.n };
+  if (c.tint && c.tintAmount > 0) {
+    out.fill = tinted(s.fill, c.tint, c.tintAmount);
+    out.stroke = tinted(s.stroke, c.tint, c.tintAmount);
+  }
+  return out;
+}
+
+const newCopy = (i: number, n: number, wx: number, wy: number): CopyState => ({ i, n, u: n > 1 ? i / (n - 1) : 0, x: 0, y: 0, rot: 0, sx: 1, sy: 1, opacity: 1, tint: null, tintAmount: 0, dt: 0, wx, wy });
+
+/**
+ * Group: the wired shapes in order, moved / turned / scaled together and faded by the group's opacity.
+ * Wired effectors act on each shape around its own origin (shape n = copy n), e.g. the letters of a Text shape.
+ */
+export function group(p: ParamValues, lists: Shape2[][], effectors: Effector[] = []): Shape2[] {
   if (f1(p, 'visible', 1) < 0.5) return [];
   const m = transformOf(p);
   const op = f1(p, 'opacity', 1);
-  return lists.flat().map((s) => ({ ...s, xf: mul(m, s.xf), opacity: s.opacity * op }));
+  const all = lists.flat();
+  if (!effectors.length) return all.map((s) => ({ ...s, xf: mul(m, s.xf), opacity: s.opacity * op }));
+  const n = all.length;
+  return all.map((s, i) => {
+    const [wx, wy] = apply(m, s.xf[4], s.xf[5]);
+    const c = newCopy(i, n, wx, wy);
+    applyEffectors(c, effectors);
+    return withCopy(s, c, m, op);
+  });
 }
 
-/** Duplicator: copies of the wired shapes on a distribution, with per-copy steps, jitter and a reveal. */
-export function duplicate(p: ParamValues, lists: Shape2[][], path: Shape2[] | null): Shape2[] {
+/**
+ * Duplicator: copies of the wired shapes on a distribution, with per-copy steps, jitter, a reveal and effectors.
+ * `sourcesAt(dt)` gives the wired shapes `dt` seconds later, for copies with a time offset.
+ */
+export function duplicate(p: ParamValues, lists: Shape2[][], path: Shape2[] | null, effectors: Effector[] = [], sourcesAt?: (dt: number) => Shape2[][]): Shape2[] {
   if (f1(p, 'visible', 1) < 0.5) return [];
   const sources = lists.filter((l) => l.length);
   if (!sources.length) return [];
+  const timeOffset = f1(p, 'timeOffset');
+  // time-shifted sources, a few distinct frames shared by many copies
+  const shifted = new Map<number, Shape2[][]>();
+  const sourcesFor = (dt: number): Shape2[][] => {
+    if (!sourcesAt || Math.abs(dt) < 1e-6) return sources;
+    const q = Math.round(dt * 60) / 60;
+    let l = shifted.get(q);
+    if (!l) {
+      l = shifted.size < 64 ? sourcesAt(q).filter((x) => x.length) : sources;
+      if (l.length !== sources.length) l = sources; // a source vanished at that time: keep the picks stable
+      shifted.set(q, l);
+    }
+    return l;
+  };
   const mode = Math.round(f1(p, 'distribution', DIST.grid));
   const needsPath = mode === DIST.path || mode === DIST.inside || mode === DIST.corners;
   const slots = distribute(p, needsPath && path ? worldPaths(path) : null);
@@ -140,24 +202,42 @@ export function duplicate(p: ParamValues, lists: Shape2[][], path: Shape2[] | nu
     const s = slots[i];
     const which = pick === 1 ? Math.floor(hash01(i, 7, seed) * sources.length) % sources.length : pick === 2 ? Math.min(sources.length - 1, Math.floor(i / blocks)) : i % sources.length;
     const scale = Math.pow(stepScale, i) * (1 + (hash01(i, 6, seed) - 0.5) * 2 * jScale) * grow;
-    const rot = s.angle + stepRot * i + (hash01(i, 5, seed) - 0.5) * 2 * jRot;
     const x = s.x + (hash01(i, 1, seed) - 0.5) * 2 * jPos[0];
     const y = s.y + (hash01(i, 2, seed) - 0.5) * 2 * jPos[1];
-    const copy = mul(m, trs(x, y, rot, scale, scale));
-    const fade = op * Math.max(0, Math.min(1, 1 + (n > 1 ? (stepOpacity * i) / (n - 1) : 0)));
-    for (const src of sources[which]) out.push({ ...src, xf: mul(copy, src.xf), opacity: src.opacity * fade, index: i, count: n });
+    const [wx, wy] = apply(m, x, y);
+    const c = newCopy(i, n, wx, wy);
+    c.x = x;
+    c.y = y;
+    c.rot = s.angle + stepRot * i + (hash01(i, 5, seed) - 0.5) * 2 * jRot;
+    c.sx = c.sy = scale;
+    c.opacity = Math.max(0, Math.min(1, 1 + (n > 1 ? (stepOpacity * i) / (n - 1) : 0)));
+    c.dt = i * timeOffset;
+    if (effectors.length) applyEffectors(c, effectors);
+    if (c.opacity <= 0) continue;
+    const copy: Affine = mul(m, trs(c.x, c.y, c.rot, c.sx, c.sy));
+    const tint = c.tint && c.tintAmount > 0 ? c.tint : null;
+    const list = sourcesFor(c.dt);
+    for (const src of list[which] ?? sources[which]) {
+      const shape: Shape2 = { ...src, xf: mul(copy, src.xf), opacity: src.opacity * c.opacity * op, index: i, count: n };
+      if (tint) {
+        shape.fill = tinted(src.fill, tint, c.tintAmount);
+        shape.stroke = tinted(src.stroke, tint, c.tintAmount);
+      }
+      out.push(shape);
+    }
   }
   return out;
 }
 
 /** Evaluate any 2D shape node (not the Render 2D). */
-export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInputs, extra: { text?: (p: ParamValues, data: Record<string, unknown>) => { paths: Path2[]; key: string } | null } = {}): Shape2[] {
+export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInputs, extra: { text?: (p: ParamValues, data: Record<string, unknown>) => TextOutlines | null } = {}): Shape2[] {
   switch (node.type) {
     case 'group2d':
-      return group(p, inputs.shapes('shapes'));
+      return group(p, inputs.shapes('shapes'), inputs.effectors?.('effectors') ?? []);
     case 'duplicator': {
       const path = inputs.shapes('path');
-      return duplicate(p, inputs.shapes('shapes'), path.length ? path.flat() : null);
+      const at = inputs.shapesAt;
+      return duplicate(p, inputs.shapes('shapes'), path.length ? path.flat() : null, inputs.effectors?.('effectors') ?? [], at ? (dt) => at('shapes', dt) : undefined);
     }
     case 'path2d': {
       const samples = Math.max(2, Math.round(f1(p, 'samples', 128)));
@@ -167,7 +247,16 @@ export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInpu
     }
     case 'textShape': {
       const t = extra.text?.(p, node.data);
-      return t ? styledShape(p, t.paths, t.key) : [];
+      if (!t) return [];
+      if (f1(p, 'perLetter') < 0.5 || !t.letters) return styledShape(p, t.paths, t.key);
+      // one shape per letter, each around its own centre, so effectors in a Group 2D move letters one by one
+      const whole = transformOf(p);
+      const out: Shape2[] = [];
+      for (const l of t.letters) {
+        const [s] = styledShape(p, l.paths, l.key);
+        if (s) out.push({ ...s, xf: mul(whole, [1, 0, 0, 1, l.cx, l.cy]) });
+      }
+      return out;
     }
   }
   const prim = primitivePaths(node.type, p);

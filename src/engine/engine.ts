@@ -33,6 +33,7 @@ import { ScrollerRuntime } from './render/scroller';
 import { Text2DRuntime } from './render/text2d';
 import { Render2DRuntime } from './render/render2d';
 import { evalShapeNode, SHAPE_TYPES } from './shape2d/nodes';
+import { EFFECTOR_TYPES, makeEffector, type Effector } from './shape2d/effectors';
 import { textPaths } from './shape2d/text';
 import type { Path2, Shape2 } from './shape2d/types';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
@@ -206,6 +207,7 @@ export class Engine {
   /** 2D shape lists of this frame, per node */
   private shapeMemo = new Map<string, Shape2[]>();
   private evaluatingShapes = new Set<string>();
+  private effectorMemo = new Map<string, Effector | null>();
   private evaluating = new Set<string>();
   /** object nodes being evaluated (guards Array / Particles source loops) */
   private evaluatingObjects = new Set<string>();
@@ -747,6 +749,7 @@ export class Engine {
         if (hist.has(f)) continue;
         this.memo.clear();
     this.shapeMemo.clear();
+    this.effectorMemo.clear();
         this.evaluating.clear();
         // a loop back into this node returns its last output
         this.evaluating.add(node.id);
@@ -758,6 +761,7 @@ export class Engine {
     if (did) {
       this.memo.clear();
     this.shapeMemo.clear();
+    this.effectorMemo.clear();
       this.evaluating.clear();
       this.frameParams.clear();
       this.frameObjects.clear();
@@ -1140,18 +1144,31 @@ export class Engine {
 
   // ---------- 2D shapes ----------
 
-  /** The shapes of a 2D node at this frame (memoised; a loop of wires gives nothing). */
-  private evalShape(scene: Scene, node: GraphNode, ctx: FrameCtx): Shape2[] {
+  /** Params without recording them as this frame's (for evaluating a node at another time). */
+  private paramsAway(scene: Scene, node: GraphNode, ctx: FrameCtx): ParamValues {
+    const p = resolveParams(this.project!, scene.id, node, ctx.keyT ?? ctx.local, { fft: ctx.fft, beat: ctx.beat, beatsPerBar: this.project!.beatsPerBar, hitAge: ctx.hitAge, trackerAge: ctx.trackerAge, signal: this.signalFn(scene, ctx) });
+    const o = this.paramOverrides.get(node.id);
+    return o ? { ...p, ...o } : p;
+  }
+
+  /**
+   * The shapes of a 2D node (memoised per frame and time; a loop of wires gives nothing). `away`: evaluated at
+   * another time than the frame's (a Duplicator's time offset), so its params aren't shown as the live ones.
+   */
+  private evalShape(scene: Scene, node: GraphNode, ctx: FrameCtx, away = false): Shape2[] {
     if (!SHAPE_TYPES.has(node.type)) return [];
-    const memo = this.shapeMemo.get(node.id);
+    const key = away ? `${node.id}@${ctx.local}` : node.id;
+    const memo = this.shapeMemo.get(key);
     if (memo) return memo;
     if (this.evaluatingShapes.has(node.id)) return [];
     this.evaluatingShapes.add(node.id);
     let out: Shape2[] = [];
     try {
-      const p = this.params(scene, node, ctx);
+      const p = away ? this.paramsAway(scene, node, ctx) : this.params(scene, node, ctx);
       out = evalShapeNode(node, p, {
-        shapes: (port) => this.shapeInputs(scene, node.id, port, ctx),
+        shapes: (port) => this.shapeInputs(scene, node.id, port, ctx, away),
+        shapesAt: (port, dt) => this.shapeInputs(scene, node.id, port, this.ctxAtLocal(ctx, ctx.local - dt), true),
+        effectors: (port) => this.effectorInputs(scene, node.id, port, ctx, away),
         splinePath: (port, unitScale, samples) => {
           const ref = this.splineInput(scene, node.id, port, ctx);
           if (!ref) return null;
@@ -1167,19 +1184,65 @@ export class Engine {
     } finally {
       this.evaluatingShapes.delete(node.id);
     }
-    this.shapeMemo.set(node.id, out);
+    if (this.shapeMemo.size > 4000) this.shapeMemo.clear();
+    this.shapeMemo.set(key, out);
     return out;
   }
 
   /** The shape lists wired into a port, one per wire, in wire order. */
-  private shapeInputs(scene: Scene, nodeId: string, port: string, ctx: FrameCtx): Shape2[][] {
+  private shapeInputs(scene: Scene, nodeId: string, port: string, ctx: FrameCtx, away = false): Shape2[][] {
     const lists: Shape2[][] = [];
     for (const e of inputEdges(scene.graph, nodeId, port)) {
       const n = nodeById(scene.graph, e.from);
-      if (n) lists.push(this.evalShape(scene, n, ctx));
+      if (n) lists.push(this.evalShape(scene, n, ctx, away));
     }
     return lists;
   }
+
+  /** The effectors wired into a port, in wire order. */
+  private effectorInputs(scene: Scene, nodeId: string, port: string, ctx: FrameCtx, away = false): Effector[] {
+    const out: Effector[] = [];
+    for (const e of inputEdges(scene.graph, nodeId, port)) {
+      const n = nodeById(scene.graph, e.from);
+      const eff = n && this.evalEffector(scene, n, ctx, away);
+      if (eff) out.push(eff);
+    }
+    return out;
+  }
+
+  /** An effector node at a frame (memoised per time; a Spring reads the effector wired into it at past times). */
+  private evalEffector(scene: Scene, node: GraphNode, ctx: FrameCtx, away = false): Effector | null {
+    if (!EFFECTOR_TYPES.has(node.type)) return null;
+    const key = `${node.id}@${ctx.local}@${away ? 1 : 0}`;
+    if (this.effectorMemo.has(key)) return this.effectorMemo.get(key)!;
+    if (this.evaluatingShapes.has(node.id)) return null;
+    this.evaluatingShapes.add(node.id);
+    let eff: Effector | null = null;
+    try {
+      const p = away ? this.paramsAway(scene, node, ctx) : this.params(scene, node, ctx);
+      const fieldNode = inputEdges(scene.graph, node.id, 'falloff').map((e) => nodeById(scene.graph, e.from)).find((n) => n?.type === 'field');
+      if (fieldNode) this.frameFields.add(fieldNode.id);
+      const sigEdge = inputEdges(scene.graph, node.id, 'signal')[0];
+      const innerNode = node.type === 'effSpring' ? inputEdges(scene.graph, node.id, 'effector').map((e) => nodeById(scene.graph, e.from))[0] : undefined;
+      const audio = this.audio;
+      eff = makeEffector(node.type, p, {
+        t: ctx.keyT ?? ctx.local,
+        beat: ctx.beat,
+        beatsPerBar: this.project!.beatsPerBar,
+        field: fieldNode ? this.fieldsAtFn(scene, [fieldNode], ctx)(ctx.keyT ?? ctx.local)[0] : null,
+        signal: sigEdge ? (delay) => this.signalFn(scene, delay ? this.ctxAtLocal(ctx, ctx.local - delay) : ctx)(sigEdge.from, 0) : undefined,
+        spectrum: (lo, hi) => rangeLevelAt(audio, Math.round(ctx.t * SPECTRUM_RATE), lo, hi),
+        // a Spring wired into itself finds its own id in evaluatingShapes and gets nothing
+        inner: innerNode ? (ago) => this.evalEffector(scene, innerNode, ago ? this.ctxAtLocal(ctx, ctx.local - ago) : ctx, away || ago > 0) : undefined,
+      });
+    } finally {
+      this.evaluatingShapes.delete(node.id);
+    }
+    if (this.effectorMemo.size > 4000) this.effectorMemo.clear();
+    this.effectorMemo.set(key, eff);
+    return eff;
+  }
+
 
   private render2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
     let rt = this.imageRuntimes.get(node.id);
@@ -1651,6 +1714,7 @@ export class Engine {
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();
+    this.effectorMemo.clear();
     this.evaluating.clear();
     this.live = false;
     this.renderer.setClearColor(0x000000, 1);
@@ -1842,6 +1906,7 @@ export class Engine {
     this.lastCamera = this.lastSceneCamera = null;
     this.memo.clear();
     this.shapeMemo.clear();
+    this.effectorMemo.clear();
     this.evaluating.clear();
     // live audio texture for 'Music' channels (marking it current so the song analysis isn't used)
     if (f.audioTex && f.audioTex.length >= this.audioData.length) this.audioData.set(f.audioTex.subarray(0, this.audioData.length));

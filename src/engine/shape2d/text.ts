@@ -2,11 +2,13 @@
 // polylines. Holes in letters come out right through even-odd filling.
 import type { ParamValues } from '../project';
 import { DEFAULT_FONT, getFont } from '../render/text';
+import { pathsBounds } from './geom';
+import type { TextOutlines } from './nodes';
 import type { Path2 } from './types';
 
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
 
-const cache = new Map<string, { paths: Path2[]; key: string } | null>();
+const cache = new Map<string, TextOutlines>();
 
 /** Points along a quadratic / cubic curve (the start point excluded). */
 function curve(out: number[], x0: number, y0: number, pts: number[], cubic: boolean, size: number): void {
@@ -21,7 +23,7 @@ function curve(out: number[], x0: number, y0: number, pts: number[], cubic: bool
 }
 
 /** Outlines of the node's text in reference pixels, centred on 0 by its alignment. Null while the font loads. */
-export function textPaths(p: ParamValues, data: Record<string, unknown>): { paths: Path2[]; key: string } | null {
+export function textPaths(p: ParamValues, data: Record<string, unknown>): TextOutlines | null {
   const text = String(data.text ?? '');
   const fontKey = String(data.fontAssetId ?? DEFAULT_FONT) || DEFAULT_FONT;
   const size = f1(p, 'fontSize', 120);
@@ -34,6 +36,7 @@ export function textPaths(p: ParamValues, data: Record<string, unknown>): { path
   if (cache.has(key)) return cache.get(key)!;
   const upm = font.unitsPerEm;
   const paths: Path2[] = [];
+  const letters: NonNullable<TextOutlines['letters']> = [];
   const lines = text.split('\n');
   lines.forEach((line, li) => {
     // advance widths first, for the alignment
@@ -47,6 +50,7 @@ export function textPaths(p: ParamValues, data: Record<string, unknown>): { path
     const baseline = -li * lineHeight * size + ((lines.length - 1) * lineHeight * size) / 2 - size * 0.35;
     glyphs.forEach((g, i) => {
       if (i > 0) x += (font.getKerningValue(glyphs[i - 1], g) / upm) * size;
+      const first = paths.length;
       const cmds = g.getPath(x, 0, size).commands;
       let cur: number[] = [];
       let cx = 0, cy = 0;
@@ -76,10 +80,17 @@ export function textPaths(p: ParamValues, data: Record<string, unknown>): { path
         } else if (c.type === 'Z') flush(true);
       }
       flush(true);
+      if (paths.length > first) {
+        // the letter around its own centre, named by glyph and size so repeated letters share geometry
+        const own = paths.slice(first);
+        const b = pathsBounds(own);
+        const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+        letters.push({ paths: own.map((q) => ({ pts: q.pts.map((v, k) => v - (k % 2 ? cy : cx)), closed: q.closed })), key: `glyph:${fontKey}:${g.index}:${size}:${Math.round(cy * 100)}`, cx, cy });
+      }
       x += ((g.advanceWidth ?? upm * 0.5) / upm) * size + tracking * size;
     });
   });
-  const out = { paths, key };
+  const out: TextOutlines = { paths, key, letters };
   if (cache.size > 200) cache.clear();
   cache.set(key, out);
   return out;

@@ -2,6 +2,7 @@
 // Positions and sizes are reference pixels of a 1920×1080 frame (origin at the centre, y up).
 import { param, type ParamSpec } from '../paramSpec';
 import { DISTRIBUTIONS } from './distribute';
+import { BEAT_EVERY, EASES, EFFECT_MODES, NOISE_BY, STAGGER_ORDERS, WAVES } from './effectors';
 import { BLENDS_2D, CAPS, JOINS } from './types';
 
 const deg = { unit: '°' };
@@ -71,7 +72,107 @@ export const duplicatorParams = (): ParamSpec[] => [
   param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
   param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Fraction of copies shown; they grow in one after another' }),
   param('revealReverse', 'float', 0, { toggle: true, label: 'reverse order', tooltip: 'Reveal from the last copy to the first' }),
+  param('timeOffset', 'float', 0, { min: -2, max: 2, unit: 's', label: 'time offset', tooltip: "Copy n shows the wired shapes' own animation n times this much later (negative: earlier). Effectors with a time shift add to it" }),
 ];
+
+/** What an effector does with its value, how strongly, and where. Defaults differ per effector. */
+export interface EffectorDefaults {
+  move?: number[];
+  turn?: number;
+  scaleBy?: number[];
+  fade?: number;
+  tintAmount?: number;
+  timeShift?: number;
+}
+
+export const effectorParams = (d: EffectorDefaults = {}): ParamSpec[] => [
+  param('strength', 'float', 1, { min: -2, max: 2, header: 'Effect', tooltip: 'Scales everything below. Key it to fade the effect in and out' }),
+  param('mode', 'int', 0, { options: EFFECT_MODES, tooltip: "Add: the values move / turn / scale the copies from where they are. Set: the copies take the values instead (blended by the strength)" }),
+  param('move', 'vec2', d.move ?? [0, 0], { min: -1000, max: 1000, ...px, tooltip: 'Move each copy by this times its value' }),
+  param('turn', 'float', d.turn ?? 0, { min: -720, max: 720, ...deg }),
+  param('scaleBy', 'vec2', d.scaleBy ?? [0, 0], { min: -2, max: 4, label: 'scale', tooltip: 'Add: 1 = twice the size at value 1, -1 = shrink to nothing' }),
+  param('fade', 'float', d.fade ?? 0, { min: -1, max: 1, label: 'opacity', tooltip: 'Add to the opacity: -1 = invisible at value 1' }),
+  param('tint', 'vec3', [1, 0.3, 0.2], { color: true }),
+  param('tintAmount', 'float', d.tintAmount ?? 0, { min: 0, max: 1, label: 'tint amount', tooltip: 'Paint the copies with the tint colour, by how big their value is' }),
+  param('timeShift', 'float', d.timeShift ?? 0, { min: -5, max: 5, unit: 's', label: 'time shift', tooltip: "Duplicator: show the copied shapes' own animation this much later at value 1" }),
+  param('ramp', 'vec2', [1, 1], { min: -1, max: 2, header: 'Falloff', label: 'first → last', tooltip: 'Weight of the first copy and of the last; copies between blend. (1, 1) = all the same, (0, 1) = grows along the copies' }),
+  param('fieldScale', 'float', 100, { min: 1, max: 2000, ...px, label: 'field unit', tooltip: "A Field wired into 'falloff' limits the effect to its shape. Its sizes and positions are in units of this many pixels" }),
+];
+
+/** Each effector's own params, by node type. */
+export const EFFECTOR_OWN: Record<string, ParamSpec[]> = {
+  effNoise: [
+    param('noiseSize', 'float', 300, { min: 5, max: 3000, ...px, header: 'Noise', label: 'size', tooltip: 'Size of the noise patches: copies closer than this move alike' }),
+    param('noiseSpeed', 'float', 0.5, { min: -10, max: 10, label: 'speed' }),
+    param('noiseBy', 'int', 0, { options: NOISE_BY, label: 'by', tooltip: 'Position: neighbours on screen move alike. Copy number: neighbours in order move alike' }),
+    param('seed', 'int', 1, { min: 0, max: 999, step: 1 }),
+  ],
+  effOscillator: [
+    param('wave', 'int', 0, { options: WAVES, header: 'Oscillator' }),
+    param('frequency', 'float', 0.5, { min: 0, max: 20, unit: 'Hz', tooltip: 'Waves per second' }),
+    param('phaseStep', 'float', 0.08, { min: -1, max: 1, label: 'per copy', tooltip: 'How far behind each copy is (in waves): 0 = all together, small = a wave travels along the copies' }),
+    param('phase', 'float', 0, { min: -1, max: 1 }),
+    param('circular', 'float', 0, { toggle: true, tooltip: 'Move y a quarter wave behind x: copies go round in circles' }),
+  ],
+  effRandom: [
+    param('seed', 'int', 1, { min: 0, max: 999, step: 1, header: 'Random' }),
+    param('changeRate', 'float', 0, { min: 0, max: 20, unit: '/s', label: 'changes', tooltip: 'New random values per second, blended smoothly (0 = fixed)' }),
+    param('positive', 'float', 0, { toggle: true, label: 'positive only', tooltip: 'Values from 0 to 1 instead of -1 to 1' }),
+  ],
+  effStagger: [
+    param('start', 'float', 0, { min: 0, max: 60, unit: 's', header: 'Stagger', tooltip: 'Scene time when the first copy starts' }),
+    param('duration', 'float', 0.6, { min: 0.01, max: 10, unit: 's', tooltip: 'How long each copy takes to arrive' }),
+    param('spread', 'float', 1.5, { min: 0, max: 20, unit: 's', tooltip: 'Time between the first copy starting and the last' }),
+    param('order', 'int', 0, { options: STAGGER_ORDERS, tooltip: 'Which copies go first. The point orders go by distance on screen from "origin": a ripple out of (or into) a spot' }),
+    param('origin', 'vec2', [0, 0], { min: -1500, max: 1500, ...px, tooltip: 'Out from / in towards a point: the point (Render 2D space)' }),
+    param('reach', 'float', 600, { min: 10, max: 3000, ...px, tooltip: 'Out from / in towards a point: copies this far away (or farther) go last' }),
+    param('ease', 'int', 4, { options: EASES }),
+    param('seed', 'int', 1, { min: 0, max: 999, step: 1, tooltip: 'Random order' }),
+    param('outro', 'float', 0, { toggle: true, tooltip: 'Leave again the same way, starting at "outro at"' }),
+    param('outroStart', 'float', 4, { min: 0, max: 60, unit: 's', label: 'outro at' }),
+  ],
+  effStep: [
+    param('values', 'vec4', [0, 1, 0.5, -1], { min: -2, max: 2, header: 'Steps', tooltip: 'The values the copies take in turn' }),
+    param('steps', 'int', 2, { min: 1, max: 4, step: 1, tooltip: 'How many of the values are used' }),
+    param('every', 'int', 1, { min: 1, max: 100, step: 1, tooltip: 'Copies per step (2 = two copies get each value)' }),
+    param('stepShift', 'int', 0, { min: -16, max: 16, step: 1, label: 'shift', tooltip: 'Animate it to make the pattern walk along the copies' }),
+  ],
+  effLookAt: [
+    param('target', 'vec2', [0, 0], { min: -1500, max: 1500, ...px, header: 'Look at', tooltip: 'Point every copy turns towards (Render 2D space)' }),
+    param('aimOffset', 'float', -90, { min: -360, max: 360, ...deg, label: 'offset', tooltip: "Extra turn: -90 points a shape's top at the target" }),
+  ],
+  effSpring: [
+    param('stiffness', 'float', 12, { min: 0.5, max: 60, header: 'Spring', tooltip: 'Higher = follows faster' }),
+    param('damping', 'float', 0.35, { min: 0.05, max: 2, tooltip: 'Below 1 overshoots and wobbles; 1 and above settles without overshoot' }),
+  ],
+  effSpectrum: [
+    param('lowHz', 'float', 40, { min: 20, max: 2000, log: true, unit: 'Hz', header: 'Spectrum', label: 'from', tooltip: 'Frequency of the first copy' }),
+    param('highHz', 'float', 8000, { min: 200, max: 20000, log: true, unit: 'Hz', label: 'to', tooltip: 'Frequency of the last copy' }),
+    param('gain', 'float', 1.5, { min: 0, max: 10 }),
+  ],
+  effBeat: [
+    param('beatEvery', 'int', 0, { options: BEAT_EVERY, header: 'Beat', label: 'every' }),
+    param('decay', 'float', 3, { min: 0.1, max: 20, tooltip: 'Higher = a shorter kick' }),
+    param('ripple', 'float', 0.5, { min: -4, max: 4, tooltip: 'Delay from the first copy to the last, as a part of a beat: the pulse runs along the copies' }),
+  ],
+  effSignal: [
+    param('copyDelay', 'float', 0, { min: 0, max: 1, unit: 's', header: 'Signal', label: 'delay per copy', tooltip: "Each copy follows the signal this much later than the one before (an echo along the copies)" }),
+  ],
+};
+
+/** Default amounts per effector, so a fresh one does something visible. */
+export const EFFECTOR_DEFAULTS: Record<string, EffectorDefaults> = {
+  effNoise: { move: [60, 60] },
+  effOscillator: { move: [0, 80] },
+  effRandom: { turn: 180 },
+  effStagger: { move: [0, -120], scaleBy: [-1, -1], fade: -1 },
+  effStep: { scaleBy: [0.5, 0.5] },
+  effLookAt: {},
+  effSpring: {},
+  effSpectrum: { scaleBy: [0, 3] },
+  effBeat: { scaleBy: [0.6, 0.6] },
+  effSignal: { scaleBy: [1, 1] },
+};
 
 export const ANTIALIAS = ['Off', '4×', '8×'];
 

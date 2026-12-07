@@ -7,7 +7,7 @@ import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
-import { duplicatorParams, render2dParams, style2d, transform2d } from '../shape2d/params';
+import { duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, render2dParams, style2d, transform2d } from '../shape2d/params';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
@@ -17,8 +17,9 @@ import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP
  *  camera - a camera for a Render 3D node
  *  value  - a control signal (1-4 numbers per frame) from a signal node
  *  shape  - 2D shapes (shape2d/) for a Render 2D, Group or Duplicator
+ *  effector - per-copy animation for a Duplicator or Group 2D
  */
-export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field' | 'spline' | 'shape';
+export type PortType = 'image' | 'object' | 'camera' | 'value' | 'field' | 'spline' | 'shape' | 'effector';
 
 export interface PortDef {
   type: PortType;
@@ -974,12 +975,14 @@ Object.assign(NODE_TYPES, {
     param('tracking', 'float', 0, { min: -0.2, max: 1, tooltip: 'Letter spacing (em)' }),
     param('lineHeight', 'float', 1.2, { min: 0.5, max: 3, label: 'line height' }),
     param('align', 'int', 1, { options: ['Left', 'Center', 'Right'] }),
+    param('perLetter', 'float', 0, { toggle: true, label: 'per letter', tooltip: 'Every letter is its own shape around its own centre: wire it into a Group 2D with effectors to animate letters one by one' }),
   ]),
   group2d: {
     type: 'group2d',
     label: 'Group 2D',
     category: '2d',
-    inputs: { shapes: { type: 'shape', multi: true } },
+    // effectors: act on each wired shape (or letter) around its own centre
+    inputs: { shapes: { type: 'shape', multi: true }, effectors: { type: 'effector', multi: true } },
     outputs: { shape: 'shape' },
     params: [...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
   },
@@ -988,11 +991,23 @@ Object.assign(NODE_TYPES, {
     label: 'Duplicator',
     category: '2d',
     // shapes: what is copied (several = picked per copy); path: for Along path / Inside shape / Shape corners
-    inputs: { shapes: { type: 'shape', multi: true }, path: { type: 'shape', multi: true } },
+    inputs: { shapes: { type: 'shape', multi: true }, path: { type: 'shape', multi: true }, effectors: { type: 'effector', multi: true } },
     outputs: { shape: 'shape' },
     params: [...duplicatorParams(), ...transform2d(), param('opacity', 'float', 1, { min: 0, max: 1, header: 'Layer' })],
   },
 } satisfies Record<string, NodeTypeDef>);
+
+// effectors: per-copy animation wired into a Duplicator or Group 2D (shape2d/effectors.ts)
+const EFFECTOR_LABELS: Record<string, string> = {
+  effNoise: 'Noise effector', effOscillator: 'Oscillator', effRandom: 'Random effector', effStagger: 'Stagger', effStep: 'Steps',
+  effLookAt: 'Look at', effSpring: 'Spring', effSpectrum: 'Spectrum effector', effBeat: 'Beat effector', effSignal: 'Signal effector',
+};
+for (const [type, own] of Object.entries(EFFECTOR_OWN)) {
+  const inputs: Record<string, PortDef> = { falloff: { type: 'field' } };
+  if (type === 'effSpring') inputs.effector = { type: 'effector' };
+  if (type === 'effSignal') inputs.signal = { type: 'value' };
+  NODE_TYPES[type] = { type, label: EFFECTOR_LABELS[type], category: '2d', inputs, outputs: { effector: 'effector' }, params: [...own, ...(type === 'effSpring' ? [] : effectorParams(EFFECTOR_DEFAULTS[type]))] };
+}
 
 /** Node types whose vertices can be deformed with GLSL (data.vertexCode). */
 export const DEFORMABLE = new Set(['mesh', 'text', 'model', 'sweep', 'lathe', 'terrain', 'trail', 'morph', 'metaballs', 'cloth']);

@@ -42,7 +42,7 @@ Colours are drawn exactly as picked; there is no tone mapping. A **brightness** 
 | **Star** | **points**, **radius**, **inner radius** (depth of the points) |
 | **Line** | **from**, **to** (open: drawn with its stroke) |
 | **Spline path** | the [Spline](05-3d.md) wired into it, drawn in 2D: **pixels per unit** scales its x / y; **samples** sets the smoothness. A closed spline can be filled. Key the spline's points to animate the outline. |
-| **Text shape** | text and font (in the Inspector, the same fonts as 3D Text), **font size**, **tracking**, **line height**, **align**. Letters are true outlines: they can be filled with gradients, stroked and dashed, and their holes stay holes. |
+| **Text shape** | text and font (in the Inspector, the same fonts as 3D Text), **font size**, **tracking**, **line height**, **align**. Letters are true outlines: they can be filled with gradients, stroked and dashed, and their holes stay holes. **per letter** makes every letter its own shape around its own centre: wire it into a Group 2D with effectors to animate the letters one by one. |
 
 Every shape has the same **Transform** and **style** groups:
 
@@ -56,7 +56,7 @@ Every shape has the same **Transform** and **style** groups:
 Fills use the even-odd rule: a path inside another one is a hole.
 
 ## Group 2D
-Draws the shapes wired into it in order, moved, turned and scaled together (its own **Transform**), and faded by its **opacity**.
+Draws the shapes wired into it in order, moved, turned and scaled together (its own **Transform**), and faded by its **opacity**. [Effectors](#effectors) wired into its **effectors** input act on each shape around its own centre: shape 1 is copy 1, and so on. Use this for the letters of a per-letter Text shape.
 
 ## Duplicator
 
@@ -69,8 +69,40 @@ The Duplicator makes copies of the shapes wired into its **shapes** input. With 
 | **Random** | **min distance** keeps random and inside-shape copies apart. When no more fit, you get fewer copies than *count*. |
 | **Per copy** | **step rotation** (copy n turns n times it), **step scale**, **fade along** (opacity from the first copy to the last) |
 | **Random** | **position**, **rotation** and **scale** jitter per copy, from the **seed** (the same every time) |
-| **Animation** | **reveal**: the fraction of copies shown, growing in one after another; **reverse order** reveals from the last copy back to the first |
+| **Animation** | **reveal**: the fraction of copies shown, growing in one after another; **reverse order** reveals from the last copy back to the first. **time offset**: copy n plays the copied shapes' own animation n times this much later (keyframes and modulators of the shapes), so a keyed spin or colour change runs along the copies. |
 
 The Duplicator has its own **Transform** and **opacity** as well, applied to all copies. It makes at most 5000 copies. Copies of the same shape draw together in one batch, so thousands are cheap.
 
 Within a batch, all the fills are drawn before all the strokes. Overlapping copies with outlines show their outlines on top of the neighbouring fills.
+
+## Effectors
+
+Effectors are like Cavalry's behaviours. Each copy gets its own **value** from an effector: a noise, a wave, a random number, a staggered ramp, the music… That value then drives the effector's amounts. Wire effectors into a Duplicator's or a Group 2D's **effectors** input. Several effectors apply in **wire order**, each one on top of the result of the ones before it.
+
+When a Duplicator or Group 2D is selected, a new effector wires itself into it. With nothing selected, it goes into the scene's only Duplicator.
+
+### What every effector has
+
+| Group | Settings |
+|---|---|
+| **Effect** | **strength** (key it to fade the effect in and out); **mode**: *Add* moves / turns / scales copies from where they are by *amount × value*, *Set* makes them take the values instead (blended by the strength); **move** (x, y), **turn**, **scale** (x, y: 1 = twice the size at value 1, -1 = shrink to nothing), **opacity** (-1 = invisible at value 1), **tint** colour and **tint amount**, **time shift** (Duplicator only: the copied shapes' own animation, this many seconds later at value 1) |
+| **Falloff** | **first → last**: the weight of the first copy and of the last, blended between. (1, 1) gives all copies the same weight; (0, 1) makes the effect grow along the copies. A [Field](05-3d.md) wired into the **falloff** input limits the effect to the field's shape (sphere, box, linear ramp, noise, radial wave). Its own strength, softness and invert apply too. **field unit** sets how many pixels one field unit is (default 100: a field of size 1.5 covers 150 px). |
+
+Fields here keep working as in 3D: animate their position to sweep an effect across the copies.
+
+### The effectors
+
+| Effector | Value per copy | Own settings |
+|---|---|---|
+| **Stagger** | 1 before the copy's turn, falling to 0 as it arrives, so the amounts say where copies **come in from**. Default: up from below, growing and fading in. | **start** (scene time), **duration** of each copy, **spread** (from the first copy starting to the last), **order** (first to last, last to first, from the middle copy out, from the ends in, random, out from a point, in towards a point; the point orders go by distance on screen from **origin**, up to **reach**), **ease** (linear, ease out/in/in-out, back overshoot, elastic, bounce), **outro** to leave again the same way from **outro at** |
+| **Noise** | smooth noise, -1 to 1, different for x, y, turn… | **size** (copies closer than this move alike), **speed**, **by** position on screen or copy number, **seed** |
+| **Oscillator** | a wave, -1 to 1 | **wave** (sine, triangle, saw, square), **frequency** (Hz), **per copy** (how far behind each copy is, in waves: a wave runs along the copies), **phase**, **circular** (y a quarter wave behind x: copies go round in circles) |
+| **Random** | a random number per copy, -1 to 1 (or 0 to 1 with **positive only**) | **seed**, **changes** per second (blended smoothly; 0 = fixed) |
+| **Steps** | up to four **values**, taken in turn | **steps** used, **every** (copies per step), **shift** (animate it to make the pattern walk) |
+| **Look at** | turns every copy towards **target** | **offset** (-90 points a shape's top at the target) |
+| **Spring** | the values of the effector wired into its **effector** input, followed by a damped spring: lag, overshoot, wobble | **stiffness**, **damping** (below 1 overshoots). Adding a Spring while an effector is selected wraps it. |
+| **Spectrum** | the music's level in a frequency band, 0 to 1: the first copy the lowest, the last the highest (log scale) | **from**, **to** (Hz), **gain**. A Linear Duplicator of bars with *scale y* makes an equaliser. |
+| **Beat** | a kick of 1 on every beat, decaying | **every** (beat, 2 beats, bar, half beat), **decay**, **ripple** (delay from the first copy to the last, in beats: the kick runs along the copies) |
+| **Signal** | any [signal node](08-animation.md#signal-nodes) wired into its **signal** input (LFO, envelope, sequencer, MIDI…) | **delay per copy**: each copy follows the signal this much later, an echo along the copies |
+
+Effectors are pure functions of time, like everything else here. Scrubbing, playback and export therefore show exactly the same motion, including Spring wobbles and time offsets.

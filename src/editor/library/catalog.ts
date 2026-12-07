@@ -48,7 +48,7 @@ const FX_GROUP: Record<string, string> = {
   dof: '3D passes', ssao: '3D passes', depthfog: '3D passes', velocityblur: '3D passes', objectmatte: '3D passes', bloomEmission: '3D passes',
 };
 /** Section order (groups not listed come last). */
-export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '2D', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
+export const GROUP_ORDER: string[] = ['Recent', 'Start', 'Basics', '2D', '2D effectors', '3D', 'Classic', 'Backdrop', 'Audio', 'Simulation', 'Look', 'Colour', 'Blur & sharpen', 'Glitch & motion', 'Time', '3D passes', 'Retro', 'Stylise', 'Geometry', 'Edges', 'Compositing', 'Text', 'Image', 'Signals', 'Other scenes'];
 
 const FX_DESC: Record<string, string> = {
   scroller: 'Classic demo text scroller: sine waves, mirror, outline, circular path',
@@ -158,6 +158,16 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:textShape', '2D', 'Text shape', 'Text as vector outlines: fill, gradient, stroke; copy it with a Duplicator', 'A', NODE_ICON.d2);
   node('type:group2d', '2D', 'Group 2D', 'Move, turn, scale and fade several shapes together', '⧉', NODE_ICON.d2);
   node('type:duplicator', '2D', 'Duplicator', 'Copies of shapes on a grid, line, circle, path, random or inside a shape, with steps, jitter and a reveal', '⁂', NODE_ICON.d2);
+  node('type:effStagger', '2D effectors', 'Stagger', 'Copies arrive one after another: fly in, grow, fade in (and out again), in any order, with overshoot or bounce', '⋰', NODE_ICON.d2);
+  node('type:effNoise', '2D effectors', 'Noise', 'Smooth random wander of position, turn, scale or colour, by position or copy number', '≈', NODE_ICON.d2);
+  node('type:effOscillator', '2D effectors', 'Oscillator', 'A wave running along the copies: sine, triangle, saw or square, or circles', '∿', NODE_ICON.d2);
+  node('type:effRandom', '2D effectors', 'Random', 'A random value per copy, fixed or changing smoothly over time', '⚄', NODE_ICON.d2);
+  node('type:effStep', '2D effectors', 'Steps', 'Up to four values taken in turn by the copies (every other one bigger, a pattern that walks)', '▚', NODE_ICON.d2);
+  node('type:effLookAt', '2D effectors', 'Look at', 'Every copy turns towards a point', '➹', NODE_ICON.d2);
+  node('type:effSpring', '2D effectors', 'Spring', 'Wrap another effector: its motion lags, overshoots and wobbles like a spring', '⌇', NODE_ICON.d2);
+  node('type:effSpectrum', '2D effectors', 'Spectrum', 'Each copy follows a frequency band of the music: an equaliser from any shape', '▁▃▇', NODE_ICON.d2);
+  node('type:effBeat', '2D effectors', 'Beat', 'A kick on every beat or bar that ripples along the copies', '♩', NODE_ICON.d2);
+  node('type:effSignal', '2D effectors', 'Signal', 'Any signal node (LFO, envelope, MIDI…) drives the copies, with an echo along them', '⇢', NODE_ICON.d2);
   node('type:camera', '3D', 'Camera', 'Position, target, lens and handheld shake', '⌖', NODE_ICON.d3);
   node('type:mesh', '3D', 'Mesh', 'Box, sphere, torus, torus knot and other shapes', '⬢', NODE_ICON.d3);
   node('type:text', '3D', '3D Text', 'Extruded letters with bevel, typewriter and wave', 'T', NODE_ICON.d3);
