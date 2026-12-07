@@ -35,6 +35,7 @@ Progress is shown, and you can cancel.
 A single `.html` file containing the engine, your project and only the assets it uses.
 - Plays offline: just open it in a browser.
 - Has a start screen (browsers need a click before playing sound) and fullscreen.
+- **Warm-up:** while the start button says **Preparing…**, every scene is drawn once off screen, so no transition stalls on a scene's first frame (shaders compiled, images uploaded, text, geometry and physics built). Big demos take a few seconds longer to open. The .exe does the same.
 - **Keys:** Space pauses, F toggles fullscreen.
 - **Size:** about 2.8 MB plus your assets.
 

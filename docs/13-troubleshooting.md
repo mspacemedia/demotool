@@ -16,6 +16,8 @@
 
 **Glow doesn't show.** Bloom only glows pixels brighter than its threshold. Raise the object's **glow**, or use **Outer glow**, which works on dark objects too.
 
+**Playback catches at a transition.** The first frame of a scene does its setup: shaders, images, 3D text and geometry, physics. The editor and the exports do that ahead of time (see [Transitions](08-animation.md#transitions)). Right after opening a project or editing, give the editor a moment before playing. If an exported HTML still catches, export it again from an up-to-date editor (when running from source, `npm run build:player` refreshes the player). A catch that lasts all through a crossfade is two heavy scenes drawn at once: make the crossfade shorter or lighten one of the scenes.
+
 **Everything is slow.** Raymarched shaders (Menger, Kaliset, tunnels) are heavy. Make the viewport panel smaller, or lower a preset's quality/steps controls. Video export isn't affected: it renders frame by frame.
 
 ## Music and beat

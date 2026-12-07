@@ -140,5 +140,7 @@ Select a clip to set its **Transition in** and **Transition out** in the Inspect
 - **flash**
 - **zoom**
 
+Scenes are prepared before they first play: the editor draws each one once ahead of time (one scene a frame, starting with the next clip, half a second after your last edit), so a transition into a scene you haven't played yet doesn't catch. On a timeline with blend modes, every clip gets its own copy of its scene, prepared the same way.
+
 ### The end of the production
 The production ends at the **end of the last clip**: the dashed green **END** line. Exports stop there, with a short audio fade, even if the music runs longer.
