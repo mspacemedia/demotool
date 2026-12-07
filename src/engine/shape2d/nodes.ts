@@ -7,7 +7,7 @@ import { type Affine, type Paint, type Path2, type RGBA, type Shape2 } from './t
 import { styledShape, transformOf } from './style';
 import { CHAIN_TYPES, connect, follow, poseOf, type Pose } from './chains';
 import { MODIFIER_TYPES, modifyShapes } from './modifiers';
-import { pin, rope } from './physicsNodes';
+import { body, pin, rope } from './physicsNodes';
 import { throughLines } from '../physics/sim2d';
 import { pointCount } from '../graph/points';
 import { flattenBezier, type BezierPoint, type V2 } from './bezier';
@@ -28,7 +28,7 @@ export interface ShapeInputs {
   splinePath?(port: string, unitScale: number, samples: number): Path2 | null;
 }
 
-export const SHAPE_TYPES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator', ...MODIFIER_TYPES, ...CHAIN_TYPES, 'rope2d', 'pin2d', 'physics2d']);
+export const SHAPE_TYPES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator', ...MODIFIER_TYPES, ...CHAIN_TYPES, 'rope2d', 'pin2d', 'body2d', 'physics2d']);
 
 /** Text outlines: all paths, and per letter its paths around its own centre (cx, cy). */
 export interface TextOutlines {
@@ -241,6 +241,8 @@ export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInpu
       return rope(node.id, p, inputs.shapes('shapes'));
     case 'pin2d':
       return pin(node.id, p, inputs.shapes('shapes'), inputs.shapes('to'));
+    case 'body2d':
+      return body(node.id, p, inputs.shapes('shapes'));
     case 'physics2d':
       // the engine simulates it (engine.ts); without a simulation, the shapes as they are
       return throughLines([...inputs.shapes('shapes').flat(), ...inputs.shapes('colliders').flat()]);

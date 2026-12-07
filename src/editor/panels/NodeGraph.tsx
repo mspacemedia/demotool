@@ -112,7 +112,7 @@ function wireFollowPath(scene: Scene, id: string, prev: GraphNode | undefined) {
 /** Nodes that put out 2D shapes; wrappers take a selected shape's place (Group, Duplicator, modifiers, Follow). */
 const isShapeNode = (type: string) => NODE_TYPES[type]?.outputs.shape === 'shape';
 const SHAPE_NODES = { has: isShapeNode };
-const WRAPPERS = new Set(['group2d', 'duplicator', 'trimPath', 'roundCorners', 'offsetPath', 'outlineStroke', 'boolean2d', 'resample2d', 'warp2d', 'follow2d', 'physics2d', 'pin2d']);
+const WRAPPERS = new Set(['group2d', 'duplicator', 'trimPath', 'roundCorners', 'offsetPath', 'outlineStroke', 'boolean2d', 'resample2d', 'warp2d', 'follow2d', 'physics2d', 'pin2d', 'body2d']);
 const EFFECTORS = new Set(['effNoise', 'effOscillator', 'effRandom', 'effStagger', 'effStep', 'effLookAt', 'effSpring', 'effSpectrum', 'effBeat', 'effSignal']);
 function wireShape(scene: Scene, prevId: string | null, type: string) {
   const st = useEditor.getState();
@@ -189,7 +189,7 @@ function wireField(scene: Scene, prevId: string | null) {
 }
 
 const PORT_COLOR: Record<PortType, string> = { image: '#8b6cff', object: '#2fa37a', camera: '#d9883c', value: '#e0c341', field: '#4fc3d9', spline: '#e07fd0', shape: '#f08a4b', effector: '#ffcf6b' };
-const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '✒', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌', followPath: '⤳', extrude2d: '⬓' };
+const ICON: Record<string, string> = { image: '▨', scroller: '≋', text2d: 'Aa', sceneRef: '⧉', shader: '◐', render3d: '◆', camera: '⌖', mesh: '⬢', text: 'T', model: '⬡', light: '☀', bloom: '✺', output: '▣', field: '◌', spline: '∿', sweep: '⌇', lathe: '⚱', terrain: '⛰', trail: '〰', morph: '⇋', metaballs: '◍', fracture: '✸', cloth: '⚑', render2d: '◇', rect2d: '▭', ellipse2d: '◯', polygon2d: '⬡', star2d: '★', line2d: '╱', path2d: '✒', textShape: 'A', group2d: '⧉', duplicator: '⁂', effNoise: '≈', effOscillator: '∿', effRandom: '⚄', effStagger: '⋰', effStep: '▚', effLookAt: '➹', effSpring: '⌇', effSpectrum: '▁▃▇', effBeat: '♩', effSignal: '⇢', trimPath: '✂', roundCorners: '◜', offsetPath: '◎', outlineStroke: '▢', boolean2d: '◑', resample2d: '⁘', warp2d: '≋', follow2d: '⋯', connect2d: '⋰', physics2d: '⤓', rope2d: '⛓', pin2d: '📌', body2d: '⚖', followPath: '⤳', extrude2d: '⬓' };
 
 type DemoData = { node: GraphNode; errors: number; errorText?: string };
 type DemoNode = Node<DemoData, 'demo'>;

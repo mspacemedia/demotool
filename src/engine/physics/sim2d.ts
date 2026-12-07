@@ -65,6 +65,8 @@ interface Body {
   S: [number, number, number, number];
   dynamic: boolean;
   id: string;
+  /** multiplies the beat kick (a Body 2D node's setting) */
+  kick: number;
 }
 interface Obstacle {
   handle: number;
@@ -270,20 +272,24 @@ export class PhysicsSim2D {
       if (s.through) return;
       const kind = s.body?.kind ?? defaultKind;
       const dynamic = kind === BODY2D.dynamic;
+      // a Body 2D node's own settings, else the node's
+      const m = s.body?.material;
       const { x, y, angle, S } = decompose(s.xf);
-      const descs = colliderDescs(RAP, s, S, dynamic, mode);
+      const descs = colliderDescs(RAP, s, S, dynamic, m ? m.collider : mode);
       if (!descs.length) return;
       const desc = dynamic ? RAP.RigidBodyDesc.dynamic() : RAP.RigidBodyDesc.fixed();
       desc.setTranslation(x / PX, y / PX).setRotation(angle);
       if (dynamic) {
         const r = (k: number) => (hash01(i, k, 77) - 0.5) * 2;
-        desc.setLinvel((v[0] + jv[0] * r(1)) / PX, (v[1] + jv[1] * r(2)) / PX).setAngvel((spin + jspin * r(3)) * DEG);
-        desc.setLinearDamping(damping).setAngularDamping(damping).setCcdEnabled(true);
-        if (lockRot) desc.lockRotations();
+        const [vx, vy] = m ? m.velocity : v, [jx, jy] = m ? m.jitterVelocity : jv;
+        const damp = m ? m.damping : damping;
+        desc.setLinvel((vx + jx * r(1)) / PX, (vy + jy * r(2)) / PX).setAngvel(((m ? m.spin : spin) + (m ? m.jitterSpin : jspin) * r(3)) * DEG);
+        desc.setLinearDamping(damp).setAngularDamping(damp).setCcdEnabled(true);
+        if (m ? m.lockRotation : lockRot) desc.lockRotations();
       }
       const rb = world.createRigidBody(desc);
       for (const d of descs) {
-        d.setDensity(density).setRestitution(bounce).setFriction(friction);
+        d.setDensity(m ? m.density : density).setRestitution(m ? m.bounce : bounce).setFriction(m ? m.friction : friction);
         if (s.body?.group) d.setCollisionGroups(LINK_GROUPS);
         world.createCollider(d, rb);
       }
@@ -294,7 +300,7 @@ export class PhysicsSim2D {
       if (n > 1) id = `${id}#${n}`;
       ids.set(id, rb);
       xfs.set(rb, s.xf);
-      const body: Body = { handle: rb.handle, index: i, S, dynamic, id };
+      const body: Body = { handle: rb.handle, index: i, S, dynamic, id, kick: m ? m.kick : 1 };
       this.bodies.push(body);
       this.byIndex.set(i, body);
     });
@@ -337,7 +343,8 @@ export class PhysicsSim2D {
       if (!descs.length) return;
       const desc = this.flags.obstaclesMove ? RAP.RigidBodyDesc.kinematicPositionBased() : RAP.RigidBodyDesc.fixed();
       const rb = world.createRigidBody(desc.setTranslation(x / PX, y / PX).setRotation(angle));
-      for (const d of descs) world.createCollider(d.setRestitution(wallBounce).setFriction(wallFriction), rb);
+      const m = s.body?.material;
+      for (const d of descs) world.createCollider(d.setRestitution(m ? m.bounce : wallBounce).setFriction(m ? m.friction : wallFriction), rb);
       this.obstacles.push({ handle: rb.handle, index: i });
     });
 
@@ -390,9 +397,9 @@ export class PhysicsSim2D {
           fieldForce(fields, (at.x * PX) / unit, (at.y * PX) / unit, 0, force);
           if (force.x || force.y) rb.addForce({ x: (force.x * unit * m) / PX, y: (force.y * unit * m) / PX }, true);
         }
-        if (kicked >= 0) {
+        if (kicked >= 0 && b.kick !== 0) {
           const r = (k: number) => 1 + (hash01(i, kicked * 4 + k, 91) - 0.5) * 2 * spread;
-          rb.applyImpulse({ x: (kick[0] * r(0) * m) / PX, y: (kick[1] * r(1) * m) / PX }, true);
+          rb.applyImpulse({ x: (kick[0] * b.kick * r(0) * m) / PX, y: (kick[1] * b.kick * r(1) * m) / PX }, true);
         }
       });
     }

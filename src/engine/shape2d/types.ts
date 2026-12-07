@@ -96,6 +96,24 @@ export interface BodyTag {
   hidden?: boolean;
   /** bodies with the same group don't collide with each other (the links of one rope) */
   group?: string;
+  /** its own physics settings (a Body 2D node), in place of the Physics 2D node's */
+  material?: BodyMaterial;
+}
+
+/** A body's own settings from a Body 2D node: the Physics 2D node's body params of the same names. */
+export interface BodyMaterial {
+  collider: number;
+  density: number;
+  bounce: number;
+  friction: number;
+  damping: number;
+  velocity: [number, number];
+  jitterVelocity: [number, number];
+  spin: number;
+  jitterSpin: number;
+  lockRotation: boolean;
+  /** multiplies the Physics 2D node's beat kick */
+  kick: number;
 }
 
 export interface Through {

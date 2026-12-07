@@ -5,7 +5,7 @@ import { makeNode } from '../graph/ops';
 import type { ParamValues } from '../project';
 import { apply, ellipsePaths, mul, rectPath, trs } from '../shape2d/geom';
 import { duplicate, evalShapeNode, type ShapeInputs } from '../shape2d/nodes';
-import { pin, rope, sagPoints } from '../shape2d/physicsNodes';
+import { body, pin, rope, sagPoints } from '../shape2d/physicsNodes';
 import type { Shape2 } from '../shape2d/types';
 import { decompose, PhysicsSim2D, poseXf, throughLines, type Sim2DHost } from './sim2d';
 import { Snapshots } from './snapshots';
@@ -26,7 +26,7 @@ beforeAll(async () => {
 
 describe('2D physics nodes', () => {
   it('Physics 2D, Rope 2D and Pin 2D have unique param names', () => {
-    for (const type of ['physics2d', 'rope2d', 'pin2d']) {
+    for (const type of ['physics2d', 'rope2d', 'pin2d', 'body2d']) {
       const names = paramSpecs(makeNode(type)).map((s) => s.name);
       expect(new Set(names).size, type).toBe(names.length);
     }
@@ -143,6 +143,46 @@ describe('2D physics simulation', () => {
     expect(poses.length).toBe(6);
     expect(poses[4]).toBeLessThan(200);
     sim.dispose();
+  });
+
+  it('Body 2D gives the shapes through it their own bounce, kick and collider material', () => {
+    const peak = (poses: (t: number) => Float32Array, k: number) => {
+      // highest point after the first landing (about 1 s for a 520 px drop)
+      let top = -Infinity;
+      for (let t = 1.2; t <= 2.4; t += 1 / 30) top = Math.max(top, poses(t)[k * 3 + 1]);
+      return top;
+    };
+    const bouncy = body('b', P('body2d', { bounce: [0.9] }), [[ball(-200, 0)]]);
+    const dead = body('d', P('body2d', { bounce: [0] }), [[ball(200, 0)]]);
+    const sim = new PhysicsSim2D(RAPIER);
+    const h = host(() => [...bouncy, ...dead], { sides: [0], wallBounce: [0] });
+    const at = (t: number) => sim.posesAt(t, 'mat', still, h)!;
+    const floorY = -540 + 20;
+    // Rapier averages the two surfaces' bounce: 0.9 against a floor of 0 still rebounds
+    expect(peak(at, 0)).toBeGreaterThan(floorY + 50);
+    expect(peak(at, 1)).toBeLessThan(floorY + 10);
+    sim.dispose();
+
+    // no beat kick for a body with beat kick × 0
+    const kicked = new PhysicsSim2D(RAPIER);
+    const still2 = body('s', P('body2d', { kickScale: [0] }), [[ball(200, -500)]]);
+    const hk = host(() => [ball(-200, -500), ...still2], { sides: [0], gravity: [0, 0], beatKick: [0, 600], kickRandom: [0] });
+    const after = kicked.posesAt(1, 'kick', still, hk)!;
+    expect(after[1]).toBeGreaterThan(-400);
+    expect(after[4]).toBeCloseTo(-500, 0);
+    kicked.dispose();
+
+    // a Body 2D on a collider sets that surface's bounce
+    const shelf = (b: number) => body('o', P('body2d', { bounce: [b] }), [[{ ...evalShapeNode(makeNode('rect2d'), P('rect2d', { rectSize: [600, 40] }), noInputs)[0], xf: [1, 0, 0, 1, 0, -200] }]]);
+    const rebound = (b: number) => {
+      const s2 = new PhysicsSim2D(RAPIER);
+      const at2 = (t: number) => s2.posesAt(t, `o${b}`, still, host(() => [ball(0, 200)], { floor: [0], sides: [0], bounce: [1] }, () => shelf(b)))!;
+      let top = -Infinity;
+      for (let t = 0.6; t <= 1.6; t += 1 / 30) top = Math.max(top, at2(t)[1]);
+      s2.dispose();
+      return top;
+    };
+    expect(rebound(0.95)).toBeGreaterThan(rebound(0) + 100);
   });
 
   it('obstacles stop falling bodies', () => {

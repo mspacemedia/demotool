@@ -73,7 +73,7 @@ Ports are coloured by type, and a wire only connects matching colours:
 | **Text** | Still text over its input: titles, credits, pixel fonts, typewriter. See [Text](07-effects-and-compositing.md#effect-chains) |
 | **Scroller** | Classic sine text scroller over its input |
 
-**2D nodes** (orange): Rectangle, Ellipse, Polygon, Star, Line, Path (drawn with the pen), Text shape, Group 2D, Duplicator, the modifiers Trim path, Round corners, Offset path, Outline stroke, Boolean, Resample and Warp, the chains Follow and Connect, the physics nodes Physics 2D, Rope 2D and Pin 2D, and the effectors Stagger, Noise, Oscillator, Random, Steps, Look at, Spring, Spectrum, Beat and Signal. See [2D motion graphics](14-2d-motion.md).
+**2D nodes** (orange): Rectangle, Ellipse, Polygon, Star, Line, Path (drawn with the pen), Text shape, Group 2D, Duplicator, the modifiers Trim path, Round corners, Offset path, Outline stroke, Boolean, Resample and Warp, the chains Follow and Connect, the physics nodes Physics 2D, Rope 2D, Pin 2D and Body 2D, and the effectors Stagger, Noise, Oscillator, Random, Steps, Look at, Spring, Spectrum, Beat and Signal. See [2D motion graphics](14-2d-motion.md).
 
 **3D nodes:** Camera, Light, Mesh, 3D Text, Model, Array, Particles, Field, Spline, Sweep, Lathe, Terrain, Trail, Morph, Metaballs, Fracture, Cloth, Follow path, Extrude 2D (2D shapes made solid). See [3D scenes](05-3d.md).
 

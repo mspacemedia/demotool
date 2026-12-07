@@ -3,7 +3,7 @@
 import type { ParamValues } from '../project';
 import { mul, pathsKey, rectPath, trs } from './geom';
 import { styledShape } from './style';
-import { JOINT, type JointSpec, type Shape2 } from './types';
+import { JOINT, type BodyMaterial, type JointSpec, type Shape2 } from './types';
 
 const f1 = (p: ParamValues, k: string, d = 0) => p[k]?.[0] ?? d;
 const vn = (p: ParamValues, k: string, d: number[]) => (p[k] ?? d) as number[];
@@ -106,6 +106,33 @@ export function rope(nodeId: string, p: ParamValues, linkLists: Shape2[][]): Sha
  * Pin 2D: joins shapes to the world (where they are, or at a point) or to the first shape wired into "to", with
  * a pin, a spring or a rope. Shapes wired into "to" come out too, so wire only the Pin into the Physics 2D.
  */
+/**
+ * Body 2D: tag the shapes with their own physics settings (kind, collider, material, start motion). Wired into a
+ * Physics 2D node's colliders, only bounce and friction count.
+ */
+export function body(nodeId: string, p: ParamValues, lists: Shape2[][]): Shape2[] {
+  const v2 = (k: string): [number, number] => [vn(p, k, [0, 0])[0] ?? 0, vn(p, k, [0, 0])[1] ?? 0];
+  const material: BodyMaterial = {
+    collider: Math.round(f1(p, 'collider')),
+    density: Math.max(0.001, f1(p, 'density', 1)),
+    bounce: f1(p, 'bounce', 0.3),
+    friction: f1(p, 'friction', 0.5),
+    damping: f1(p, 'damping', 0.05),
+    velocity: v2('velocity'),
+    jitterVelocity: v2('jitterVelocity'),
+    spin: f1(p, 'spin'),
+    jitterSpin: f1(p, 'jitterSpin'),
+    lockRotation: f1(p, 'lockRotation') >= 0.5,
+    kick: f1(p, 'kickScale', 1),
+  };
+  const kind = Math.round(f1(p, 'bodyKind')) === 1 ? 2 : 1;
+  return lists.flat().map((s, i) => {
+    const tag = s.body ?? { id: `${nodeId}:${i}` };
+    // rope links and pinned shapes stay dynamic
+    return { ...s, body: { ...tag, kind: tag.joints?.length || tag.group ? tag.kind : kind, material } };
+  });
+}
+
 export function pin(nodeId: string, p: ParamValues, lists: Shape2[][], toLists: Shape2[][]): Shape2[] {
   const shapes = lists.flat();
   const others = toLists.flat();

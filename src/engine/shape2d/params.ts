@@ -265,6 +265,19 @@ export const physics2dParams = (): ParamSpec[] => [
   param('kickRandom', 'float', 0.5, { min: 0, max: 1, label: 'kick random', tooltip: 'How much each body’s kick varies' }),
 ];
 
+/** Body 2D: the shapes passing through get their own physics settings (the Physics 2D body params, same names). */
+export const body2dParams = (): ParamSpec[] => {
+  const own = new Set(['bodyKind', 'collider', 'density', 'bounce', 'friction', 'damping', 'velocity', 'jitterVelocity', 'spin', 'jitterSpin', 'lockRotation']);
+  const specs = physics2dParams()
+    .filter((s) => own.has(s.name))
+    .map((s) => ({ ...s, header: s.name === 'bodyKind' ? 'Body' : undefined }));
+  specs[0].tooltip = 'What these shapes become in the Physics 2D node they are wired into';
+  return [
+    ...specs,
+    param('kickScale', 'float', 1, { min: 0, max: 4, label: 'beat kick ×', tooltip: "Multiplies the Physics 2D node's beat kick for these shapes (0 = not kicked)" }),
+  ];
+};
+
 /** Rope 2D: a chain of linked bodies. */
 export const ropeParams = (): ParamSpec[] => [
   param('count', 'int', 20, { min: 1, max: 300, step: 1, header: 'Rope', label: 'links' }),

@@ -149,8 +149,9 @@ A **Physics 2D** node makes the shapes wired into it fall, bounce, stack and col
 
 ```
 Duplicator ─┐
-Rope 2D ────┼─► Physics 2D ─► Render 2D
-Pin 2D ─────┘      ▲   ▲
+Rope 2D ────┤
+Pin 2D ─────┼─► Physics 2D ─► Render 2D
+Body 2D ────┘      ▲   ▲
 Shelf (rectangle) ─┘   └─ Field (push / attract)
 ```
 
@@ -186,6 +187,14 @@ Joins shapes to the world or to another shape: wire the shapes into **shapes** a
 | **to anchor** | the point on the shape wired into *to* |
 | **start length**, **length** | spring rest length / rope length (on: the distance at the start) |
 | **stiffness**, **damping** | spring strength and settling |
+
+### Body 2D
+
+Gives the shapes wired through it their own physics settings, so different shapes in one Physics 2D world can bounce, slide and weigh differently. Wire a shape into a Body 2D and the Body 2D into the Physics 2D's **shapes**. Use one Body 2D per kind of shape, e.g. a bouncy ball, heavy letters that don't bounce, and an ice block with no friction. Shapes not wired through one use the Physics 2D node's settings.
+
+Its controls are the Physics 2D **Bodies** settings (**shapes are**, **collider**, **density**, **bounce**, **friction**, **damping**, start and random velocity and spin, **no rotation**) plus **beat kick ×**, which scales the Physics 2D beat kick for these shapes (0 = not kicked). Rope links and pinned shapes always stay dynamic.
+
+Wired into **colliders**, a Body 2D sets that surface's **bounce** and **friction** in place of the walls' settings, so one ramp can be slippery and another one sticky. When two things touch, their bounces and their frictions are averaged, so a bouncy ball bounces less on a dead floor than on a bouncy one.
 
 ### Exactness
 

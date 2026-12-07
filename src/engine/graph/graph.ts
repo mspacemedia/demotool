@@ -9,7 +9,7 @@ import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
-import { connectParams, physics2dParams, pinParams, ropeParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
+import { body2dParams, connectParams, physics2dParams, pinParams, ropeParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
 import { PATH_ALIGN, PATH_FRONT } from '../render/geometry/nodes';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
@@ -1103,6 +1103,14 @@ NODE_TYPES.pin2d = {
   inputs: { shapes: { type: 'shape', multi: true }, to: { type: 'shape' } },
   outputs: { shape: 'shape' },
   params: pinParams(),
+};
+NODE_TYPES.body2d = {
+  type: 'body2d',
+  label: 'Body 2D',
+  category: '2d',
+  inputs: { shapes: { type: 'shape', multi: true } },
+  outputs: { shape: 'shape' },
+  params: body2dParams(),
 };
 
 // effectors: per-copy animation wired into a Duplicator or Group 2D (shape2d/effectors.ts)

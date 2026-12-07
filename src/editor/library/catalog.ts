@@ -169,6 +169,7 @@ export function buildCatalog(project: Project, currentSceneId: string | null): L
   node('type:connect2d', '2D chains', 'Connect', 'Lines through shapes: one line in order, a plexus between neighbours, or rays to a point', '⋰', NODE_ICON.d2);
   node('type:physics2d', '2D physics', 'Physics 2D', 'Shapes wired in fall, bounce and collide; walls, gravity, fields and beat kicks', '⤓', NODE_ICON.d2);
   node('type:rope2d', '2D physics', 'Rope 2D', 'A chain of linked bodies pinned at its ends: ropes, chains, bridges, garlands', '⛓', NODE_ICON.d2);
+  node('type:body2d', '2D physics', 'Body 2D', 'Give the shapes wired through it their own bounce, friction, weight and start motion in a Physics 2D node', '⚖', NODE_ICON.d2);
   node('type:pin2d', '2D physics', 'Pin 2D', 'Pin shapes to the world or to each other with a pin, spring or rope', '📌', NODE_ICON.d2);
   node('type:effStagger', '2D effectors', 'Stagger', 'Copies arrive one after another: fly in, grow, fade in (and out again), in any order, with overshoot or bounce', '⋰', NODE_ICON.d2);
   node('type:effNoise', '2D effectors', 'Noise', 'Smooth random wander of position, turn, scale or colour, by position or copy number', '≈', NODE_ICON.d2);
