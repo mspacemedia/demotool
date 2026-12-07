@@ -125,7 +125,7 @@ export const EFFECTOR_OWN: Record<string, ParamSpec[]> = {
     param('positive', 'float', 0, { toggle: true, label: 'positive only', tooltip: 'Values from 0 to 1 instead of -1 to 1' }),
   ],
   effStagger: [
-    param('start', 'float', 0, { min: 0, max: 60, unit: 's', header: 'Stagger', tooltip: 'Scene time when the first copy starts' }),
+    param('start', 'float', 0, { min: 0, max: 60, unit: 's', sceneTime: true, header: 'Stagger', tooltip: 'Scene time when the first copy starts' }),
     param('duration', 'float', 0.6, { min: 0.01, max: 10, unit: 's', timeFrom: 'start', tooltip: 'How long each copy takes to arrive' }),
     param('spread', 'float', 1.5, { min: 0, max: 20, unit: 's', tooltip: 'Time between the first copy starting and the last' }),
     param('order', 'int', 0, { options: STAGGER_ORDERS, tooltip: 'Which copies go first. The point orders go by distance on screen from "origin": a ripple out of (or into) a spot' }),
@@ -134,7 +134,7 @@ export const EFFECTOR_OWN: Record<string, ParamSpec[]> = {
     param('ease', 'int', 4, { options: EASES }),
     param('seed', 'int', 1, { min: 0, max: 999, step: 1, tooltip: 'Random order' }),
     param('outro', 'float', 0, { toggle: true, tooltip: 'Leave again the same way, starting at "outro at"' }),
-    param('outroStart', 'float', 4, { min: 0, max: 60, unit: 's', label: 'outro at' }),
+    param('outroStart', 'float', 4, { min: 0, max: 60, unit: 's', sceneTime: true, label: 'outro at' }),
   ],
   effStep: [
     param('values', 'vec4', [0, 1, 0.5, -1], { min: -2, max: 2, header: 'Steps', tooltip: 'The values the copies take in turn' }),
@@ -238,7 +238,7 @@ export const connectParams = (): ParamSpec[] => [
 /** Physics 2D: the world, and the bodies made from the shapes wired into it. */
 export const physics2dParams = (): ParamSpec[] => [
   param('enabled', 'float', 1, { toggle: true, label: 'on', tooltip: 'Off passes the shapes through where they are' }),
-  param('simStart', 'float', 0, { min: 0, max: 600, unit: 's', header: 'Simulation', label: 'start at', tooltip: 'Scene time the simulation starts from (the shapes stay where they are before it)' }),
+  param('simStart', 'float', 0, { min: 0, max: 600, unit: 's', sceneTime: true, header: 'Simulation', label: 'start at', tooltip: 'Scene time the simulation starts from (the shapes stay where they are before it)' }),
   param('simSpeed', 'float', 1, { min: 0, max: 4, label: 'speed', tooltip: 'Slow motion below 1' }),
   param('gravity', 'vec2', [0, -980], { min: -5000, max: 5000, unit: 'px/s²' }),
   param('iterations', 'int', 4, { min: 1, max: 32, step: 1, tooltip: 'Solver iterations: more makes stacks and long chains stiffer (slower)' }),

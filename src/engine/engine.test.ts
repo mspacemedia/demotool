@@ -61,6 +61,11 @@ describe('[expose] attributes', () => {
     expect(u[3]).toMatchObject({ type: 'int', options: ['Off', 'Low', 'High'], min: 0, max: 2, step: 1 });
     expect(u[4]).toMatchObject({ toggle: true, min: 0, max: 1 });
   });
+  it('a seconds uniform can be a moment in the scene (its slider spans the clip)', () => {
+    const u = parseUniforms(['[expose, range(0, 30), unit("s"), sceneTime]', 'uniform float hitAt;', '[expose, unit("s")]', 'uniform float fade;'].join('\n'));
+    expect(u[0]).toMatchObject({ unit: 's', sceneTime: true });
+    expect(u[1].sceneTime).toBeUndefined();
+  });
   it('attribute lines are stripped from the compiled source without shifting lines', () => {
     const code = '[expose, range(0, 1)]\nuniform float a;\n[expose] uniform float b;\nvoid mainImage(out vec4 c, in vec2 f) { c = vec4(a + b); }';
     const built = buildFragment(code);

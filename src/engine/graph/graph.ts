@@ -156,7 +156,7 @@ const physics = (letters = false): ParamSpec[] => [
 /** Physics world of a Render 3D. */
 const physicsWorld = (): ParamSpec[] => [
   param('gravity', 'vec3', [0, -9.81, 0], { min: -30, max: 30, header: 'Physics' }),
-  param('simStart', 'float', 0, { min: 0, max: 60, unit: 's', label: 'start at', tooltip: 'Scene time when physics starts. Before it, bodies rest at their keyframed pose' }),
+  param('simStart', 'float', 0, { min: 0, max: 60, unit: 's', sceneTime: true, label: 'start at', tooltip: 'Scene time when physics starts. Before it, bodies rest at their keyframed pose' }),
   param('simSpeed', 'float', 1, { min: 0, max: 4, label: 'speed', tooltip: 'Below 1 = slow motion, 0 = frozen. Keyframeable' }),
   param('floor', 'float', 1, { toggle: true, tooltip: 'An invisible solid ground for physics bodies' }),
   param('floorHeight', 'float', 0, { min: -10, max: 10, label: 'floor height' }),
@@ -829,7 +829,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
       param('shadowColor', 'vec3', [0, 0, 0], { color: true, label: 'shadow colour' }),
       param('reveal', 'float', 1, { min: 0, max: 1, header: 'Animation', tooltip: 'Typewriter: how much of the text shows (keyframe it from 0 to 1)' }),
       param('typeRate', 'float', 0, { min: 0, max: 60, unit: '/s', label: 'type speed', tooltip: 'Above 0: type the text on by itself, this many letters a second (instead of reveal)' }),
-      param('typeDelay', 'float', 0, { min: 0, max: 30, unit: 's', label: 'type delay', tooltip: 'Seconds into the clip before typing starts' }),
+      param('typeDelay', 'float', 0, { min: 0, max: 30, unit: 's', sceneTime: true, label: 'type delay', tooltip: 'Seconds into the clip before typing starts' }),
       param('blink', 'float', 0, { min: 0, max: 10, unit: 'Hz', tooltip: 'Flash on and off this many times a second (0 = steady)' }),
     ],
   },
@@ -842,7 +842,7 @@ export const NODE_TYPES: Record<string, NodeTypeDef> = {
     primaryInput: 'image',
     params: [
       param('speed', 'float', 0.3, { min: -2, max: 2, header: 'Scroll', tooltip: 'Screen widths per second (negative scrolls right)' }),
-      param('delay', 'float', 0, { min: 0, max: 30, unit: 's', tooltip: 'Seconds into the clip before the text enters' }),
+      param('delay', 'float', 0, { min: 0, max: 30, unit: 's', sceneTime: true, tooltip: 'Seconds into the clip before the text enters' }),
       param('loop', 'float', 1, { toggle: true }),
       param('gap', 'float', 0.5, { min: 0, max: 3, tooltip: 'Space between repeats, in screen widths' }),
       param('fadeIn', 'float', 0, { min: 0, max: 0.5, label: 'fade in', tooltip: 'Fade the letters in where they enter: the screen edge on a line, the end of the arc on a circle (fraction of the path)' }),

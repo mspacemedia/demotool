@@ -66,6 +66,15 @@ function fmt(v: number, spec: ParamSpec) {
   return Math.abs(v) >= 1000 ? v.toFixed(0) : Number(v.toFixed(3)).toString();
 }
 
+/** The scene times a clip of this scene plays (the selected clip if it is one, else its first), or null. */
+function clipSpan(project: Project, scope: string, selectedClipId: string | null): [number, number] | null {
+  const clips = project.timeline.clips.filter((c) => c.sceneId === scope);
+  const clip = clips.find((c) => c.id === selectedClipId) ?? clips[0];
+  if (!clip || clip.duration <= 0) return null;
+  const from = clip.offset ?? 0;
+  return [from, from + clip.duration];
+}
+
 /**
  * A seconds control shows on the Timeline where its time falls while it is hovered, focused or dragged
  * (the props go on the control's element; none for other controls).
@@ -122,8 +131,10 @@ export function ParamControl({ scope, node, spec, value: resolved }: { scope: st
   const stored = node.params[spec.name] ?? spec.default;
   const changed = liveEdit ? !!override : ks !== 'none' || !!mod || stored.some((v, i) => Math.abs(v - (spec.default[i] ?? 0)) > 1e-6);
   const commit = (next: number[]) => (liveEdit ? liveEdit.set(node.id, spec.name, next) : setParam(node.id, spec.name, next, keyTimeNow(scope)));
-  const min = spec.min ?? 0;
-  const max = spec.max ?? (spec.type === 'float' || spec.type === 'int' ? 10 : 1);
+  const span = spec.sceneTime ? clipSpan(project, scope, selectedClipId) : null;
+  // a moment in the scene: the slider spans its clip (the number box still takes any time)
+  const min = span ? span[0] : spec.min ?? 0;
+  const max = span ? span[1] : spec.max ?? (spec.type === 'float' || spec.type === 'int' ? 10 : 1);
   const set = (c: number, v: number) => {
     const next = value.slice();
     next[c] = v;
