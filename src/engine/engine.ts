@@ -40,7 +40,7 @@ import { loadRapier2D, rapier2d } from './physics/rapier2d';
 import { PhysicsSim2D, throughLines, type Sim2DFlags, type Sim2DHost } from './physics/sim2d';
 import type { Affine, Path2, Shape2 } from './shape2d/types';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
-import { onFontLoaded, registerFont } from './render/text';
+import { DEFAULT_FONT, loadFont, onFontLoaded, registerFont } from './render/text';
 import { beatAt } from './transport';
 import { animatedMouse, warpedTime } from './shaders/shadertoy';
 import { evalCurve } from './curves';
@@ -293,6 +293,11 @@ export class Engine {
         if (rt.kind === 'scroller') rt.scroller.invalidate();
         if (rt.kind === 'text2d') rt.text.invalidate();
       }
+      // 2D text shapes were empty while the font loaded: make them again, and start 2D physics over so they become bodies
+      this.shapeMemo.clear();
+      this.physics2dSigs.clear();
+      for (const sim of this.physics2d.values()) sim.dispose();
+      this.physics2d.clear();
     });
   }
 
@@ -1692,11 +1697,15 @@ export class Engine {
     rt.simulate(ctx.local, host, signature, params);
   }
 
-  /** Resolves once everything the project needs to render is loaded (the physics engine). Await before exporting. */
+  /** Resolves once everything the project needs to render is loaded (the physics engines, 2D text fonts). Await before exporting. */
   async prepare(): Promise<void> {
     const project = this.project;
     if (project?.scenes.some((s) => s.graph.nodes.some(usesPhysics))) await loadRapier();
     if (project?.scenes.some((s) => s.graph.nodes.some((n) => n.type === 'physics2d'))) await loadRapier2D();
+    // 2D text shapes need their font's outlines (an empty first frame would leave them out of 2D physics)
+    const fontKeys = new Set<string>();
+    for (const s of project?.scenes ?? []) for (const n of s.graph.nodes) if (n.type === 'textShape') fontKeys.add(String(n.data.fontAssetId ?? DEFAULT_FONT) || DEFAULT_FONT);
+    await Promise.all([...fontKeys].map(loadFont));
   }
 
   private renderText2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {

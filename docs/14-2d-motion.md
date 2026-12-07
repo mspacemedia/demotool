@@ -154,7 +154,7 @@ Pin 2D ─────┘      ▲   ▲
 Shelf (rectangle) ─┘   └─ Field (push / attract)
 ```
 
-- **shapes**: the bodies. Each shape (each copy of a Duplicator, each letter of a per-letter Text) becomes a body, starting where it is at the **start at** time. Before that time the shapes stay where their own animation puts them.
+- **shapes**: the bodies. Each shape (each copy of a Duplicator, each letter of a per-letter Text) becomes a body, starting where it is at the **start at** time. Before that time the shapes stay where their own animation puts them. From then on the simulation moves them, so animate a shape's entrance before **start at** and let physics take over. Each body keeps the size, rotation and outline it had at that moment. A letter that was still scaled to nothing when physics started stays invisible, so set **start at** after the intro has finished. Colours and opacity keep animating.
 - **colliders**: obstacles that never fall: floors, ramps, bowls, letters to bounce off. Their outlines collide exactly, concave ones included. If they are animated (keys, modulators, effectors), they move and push the bodies along. They are drawn too.
 - **fields**: [Fields](05-3d.md) push and attract the bodies (their **push** and **attract** settings; **field unit** sets how many pixels a field unit is).
 

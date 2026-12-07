@@ -134,6 +134,17 @@ describe('2D physics simulation', () => {
     sim.dispose();
   });
 
+  it('a shape scaled to nothing when the simulation starts (mid-animation) does not break it', () => {
+    const sim = new PhysicsSim2D(RAPIER);
+    const gone: Shape2 = { ...ball(100, 200), xf: [0, 0, 0, 0, 100, 200] };
+    const h = host(() => [gone, ball(-100, 200)], { floor: [0], sides: [0] });
+    const poses = sim.posesAt(1, 'zero', still, h)!;
+    // both are bodies, and the visible one falls
+    expect(poses.length).toBe(6);
+    expect(poses[4]).toBeLessThan(200);
+    sim.dispose();
+  });
+
   it('obstacles stop falling bodies', () => {
     const sim = new PhysicsSim2D(RAPIER);
     const shelf: Shape2 = { ...ball(0, 0), paths: [rectPath(400, 20, 0)], xf: [1, 0, 0, 1, 0, -100] };

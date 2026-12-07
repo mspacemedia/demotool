@@ -72,6 +72,12 @@ export function getFont(key: string): opentype.Font | undefined {
   return key === DEFAULT_FONT ? undefined : getFont(DEFAULT_FONT);
 }
 
+/** Resolves once a font (and the default that stands in for it) has loaded; imported fonts resolve at once. */
+export async function loadFont(key: string): Promise<void> {
+  getFont(key);
+  await Promise.all([builtinLoads.get(DEFAULT_FONT), builtinLoads.get(key)]);
+}
+
 export interface Letter {
   char: string;
   /** glyph geometry, centred on its own middle (so letters pivot around their centre) */

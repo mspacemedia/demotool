@@ -136,7 +136,8 @@ export function colliderDescs(RAP: Rapier2D, s: Shape2, S: [number, number, numb
     }
   }
   if (mode === 1) return [RAP.ColliderDesc.ball(Math.max(hw, hh, 0.005) + half).setTranslation(cx, cy)];
-  if (mode === 2) return [RAP.ColliderDesc.cuboid(Math.max(hw, 0.005) + half, Math.max(hh, 0.005) + half).setTranslation(cx, cy)];
+  // flat or shrunk to nothing (scaled to 0, say, mid-animation): Rapier can't make a hull of it, so a box
+  if (mode === 2 || Math.min(hw, hh) < 1e-4) return [RAP.ColliderDesc.cuboid(Math.max(hw, 0.005) + half, Math.max(hh, 0.005) + half).setTranslation(cx, cy)];
   const pts = new Float32Array(all);
   const hull = half > 0 || allOpen ? RAP.ColliderDesc.roundConvexHull(pts, Math.max(half, 0.01)) : RAP.ColliderDesc.convexHull(pts);
   if (hull) return [hull];
