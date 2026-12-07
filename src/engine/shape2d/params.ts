@@ -253,6 +253,7 @@ export const physics2dParams = (): ParamSpec[] => [
   param('spin', 'float', 0, { min: -3600, max: 3600, unit: '°/s', label: 'start spin' }),
   param('jitterSpin', 'float', 0, { min: 0, max: 3600, unit: '°/s', label: 'random spin' }),
   param('lockRotation', 'float', 0, { toggle: true, label: 'no rotation' }),
+  param('liveOutlines', 'float', 0, { toggle: true, label: 'live outlines', tooltip: "Colliders follow the shapes' animated outline and size (warps, trims, scaling), 30 times a second. Off: each keeps the outline it had at the start (faster)" }),
   param('floor', 'float', 1, { toggle: true, header: 'Walls' }),
   param('sides', 'float', 1, { toggle: true }),
   param('ceiling', 'float', 0, { toggle: true }),

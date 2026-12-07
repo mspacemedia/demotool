@@ -197,6 +197,33 @@ describe('2D physics simulation', () => {
     sim.dispose();
   });
 
+  it('live outlines: colliders follow an animated outline, and stay exact when seeking', () => {
+    // a ball on the floor whose outline grows from 10 to 60 px between 1 s and 2 s
+    const growing = (t: number) => [ball(0, -400, 10 + 50 * Math.min(1, Math.max(0, t - 1)))];
+    const rest = (live: number) => {
+      const sim = new PhysicsSim2D(RAPIER);
+      const y = sim.posesAt(3, `g${live}`, still, host(growing, { sides: [0], bounce: [0], wallBounce: [0], liveOutlines: [live] }))![1];
+      sim.dispose();
+      return y;
+    };
+    // the floor is at -540: the ball's centre rests one radius above it
+    expect(rest(0)).toBeCloseTo(-530, -1);
+    expect(rest(1)).toBeCloseTo(-480, -1);
+
+    const h = host(growing, { sides: [0], bounce: [0.5], liveOutlines: [1] });
+    const a = new PhysicsSim2D(RAPIER);
+    for (let t = 0; t <= 2.5; t += 1 / 60) a.posesAt(t, 'live', still, h);
+    const played = Array.from(a.posesAt(2.5, 'live', still, h)!);
+    a.posesAt(1.3, 'live', still, h);
+    const back = Array.from(a.posesAt(2.5, 'live', still, h)!);
+    const b = new PhysicsSim2D(RAPIER);
+    const fresh = Array.from(b.posesAt(2.5, 'live', still, h)!);
+    expect(back).toEqual(played);
+    expect(fresh).toEqual(played);
+    a.dispose();
+    b.dispose();
+  });
+
   it('obstacles stop falling bodies', () => {
     const sim = new PhysicsSim2D(RAPIER);
     const shelf: Shape2 = { ...ball(0, 0), paths: [rectPath(400, 20, 0)], xf: [1, 0, 0, 1, 0, -100] };

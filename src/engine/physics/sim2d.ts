@@ -73,6 +73,21 @@ interface Obstacle {
   index: number;
 }
 
+/** Live outlines: colliders are remade from the shapes' current outlines every this many steps (30 a second). */
+const OUTLINE_STEPS = 4;
+
+/** A cheap fingerprint of a shape's outline and size (whether its collider needs remaking). */
+function outlineKey(s: Shape2 | undefined): number {
+  if (!s) return NaN;
+  const { S } = decompose(s.xf);
+  let h = S[0] * 3.1 + S[1] * 5.3 + S[2] * 7.7 + S[3] * 11.9 + s.paths.length * 13;
+  for (const p of s.paths) {
+    h = h * 1.0001 + p.pts.length + (p.closed ? 0.5 : 0);
+    for (let i = 0; i < p.pts.length; i++) h += p.pts[i] * ((i % 13) + 1) * 0.618;
+  }
+  return h;
+}
+
 /** A shape transform split into position, rotation and the rest (scale / shear, in the rotated frame). */
 export function decompose(xf: Affine): { x: number; y: number; angle: number; S: [number, number, number, number] } {
   const angle = rotationOf(xf);
@@ -174,6 +189,10 @@ export class PhysicsSim2D {
   private poseBytes = 0;
   private signature = '';
   private flags: Sim2DFlags = { animated: false, obstaclesMove: false };
+  /** colliders follow the shapes' animated outlines */
+  private live = false;
+  /** outline fingerprints per refresh step (pure functions of time, so they survive seeking) */
+  private outlineKeys = new Map<number, { bodies: number[]; obstacles: number[] }>();
   private constParams: ParamValues = {};
 
   constructor(private RAP: Rapier2D) {}
@@ -208,7 +227,10 @@ export class PhysicsSim2D {
       const b = poses ? this.byIndex.get(i) : undefined;
       if (!b || !b.dynamic) return s;
       const k = this.bodies.indexOf(b) * 3;
-      return { ...s, xf: poseXf(poses![k], poses![k + 1], poses![k + 2], b.S) };
+      // live outlines: drawn at the shape's size now (its collider follows it)
+      const now = this.live ? decompose(s.xf).S : null;
+      const S = now && now.every(Number.isFinite) ? now : b.S;
+      return { ...s, xf: poseXf(poses![k], poses![k + 1], poses![k + 2], S) };
     });
     return throughLines(moved);
   }
@@ -228,6 +250,7 @@ export class PhysicsSim2D {
     this.poses.clear();
     this.poseBytes = 0;
     this.step = 0;
+    this.outlineKeys.clear();
   }
 
   private paramsAt(host: Sim2DHost, t: number): ParamValues {
@@ -263,11 +286,11 @@ export class PhysicsSim2D {
     const list = host.bodiesAt(this.start);
     const defaultKind = Math.round(num(p, 'bodyKind')) === 1 ? BODY2D.static : BODY2D.dynamic;
     const mode = Math.round(num(p, 'collider'));
-    const density = Math.max(0.001, num(p, 'density', 1));
-    const bounce = num(p, 'bounce', 0.3), friction = num(p, 'friction', 0.5), damping = num(p, 'damping', 0.05);
+    const damping = num(p, 'damping', 0.05);
     const v = vec(p, 'velocity', [0, 0]), jv = vec(p, 'jitterVelocity', [0, 0]);
     const spin = num(p, 'spin'), jspin = num(p, 'jitterSpin');
     const lockRot = num(p, 'lockRotation') > 0.5;
+    this.live = num(p, 'liveOutlines') > 0.5;
     const ids = new Map<string, R.RigidBody>();
     const seen = new Map<string, number>();
     const xfs = new Map<R.RigidBody, Affine>();
@@ -293,11 +316,7 @@ export class PhysicsSim2D {
         if (m ? m.lockRotation : lockRot) desc.lockRotations();
       }
       const rb = world.createRigidBody(desc);
-      for (const d of descs) {
-        d.setDensity(m ? m.density : density).setRestitution(m ? m.bounce : bounce).setFriction(m ? m.friction : friction);
-        if (s.body?.group) d.setCollisionGroups(LINK_GROUPS);
-        world.createCollider(d, rb);
-      }
+      this.addColliders(rb, s, descs, p);
       // ids are unique: a shape wired in twice gets #2, #3…
       let id = s.body?.id ?? `#${i}`;
       const n = (seen.get(id) ?? 0) + 1;
@@ -349,8 +368,7 @@ export class PhysicsSim2D {
       if (!descs.length) return;
       const desc = this.flags.obstaclesMove ? RAP.RigidBodyDesc.kinematicPositionBased() : RAP.RigidBodyDesc.fixed();
       const rb = world.createRigidBody(desc.setTranslation(x / PX, y / PX).setRotation(angle));
-      const m = s.body?.material;
-      for (const d of descs) world.createCollider(d.setRestitution(m ? m.bounce : wallBounce).setFriction(m ? m.friction : wallFriction), rb);
+      this.addObstacleColliders(rb, s, descs, p);
       this.obstacles.push({ handle: rb.handle, index: i });
     });
 
@@ -359,10 +377,79 @@ export class PhysicsSim2D {
     this.record();
   }
 
+  /** A body's colliders, with its Body 2D settings or the node's. */
+  private addColliders(rb: R.RigidBody, s: Shape2, descs: R.ColliderDesc[], p: ParamValues): void {
+    const m = s.body?.material;
+    for (const d of descs) {
+      d.setDensity(m ? m.density : Math.max(0.001, num(p, 'density', 1)))
+        .setRestitution(m ? m.bounce : num(p, 'bounce', 0.3))
+        .setFriction(m ? m.friction : num(p, 'friction', 0.5));
+      if (s.body?.group) d.setCollisionGroups(LINK_GROUPS);
+      this.world!.createCollider(d, rb);
+    }
+  }
+
+  /** An obstacle's colliders: its Body 2D bounce and friction, or the walls'. */
+  private addObstacleColliders(rb: R.RigidBody, s: Shape2, descs: R.ColliderDesc[], p: ParamValues): void {
+    const m = s.body?.material;
+    for (const d of descs) this.world!.createCollider(d.setRestitution(m ? m.bounce : num(p, 'wallBounce', 0.2)).setFriction(m ? m.friction : num(p, 'wallFriction', 0.6)), rb);
+  }
+
+  /** Outline fingerprints of the bodies and obstacles at a refresh step (cached: they depend only on time). */
+  private keysAt(host: Sim2DHost, step: number): { bodies: number[]; obstacles: number[]; shapes?: { bodies: Shape2[]; obstacles: Shape2[] } } {
+    const known = this.outlineKeys.get(step);
+    if (known) return known;
+    const t = this.start + step * DT;
+    const bodies = host.bodiesAt(t), obstacles = this.obstacles.length ? host.obstaclesAt(t) : [];
+    const keys = { bodies: bodies.map(outlineKey), obstacles: obstacles.map(outlineKey) };
+    if (this.outlineKeys.size > 4000) this.outlineKeys.clear();
+    this.outlineKeys.set(step, keys);
+    return { ...keys, shapes: { bodies, obstacles } };
+  }
+
+  /**
+   * Live outlines: remake the colliders of shapes whose outline or size changed since the last refresh step, from
+   * the shapes as they are now (so they always match the outline at the latest refresh step, however it got there).
+   */
+  private refreshOutlines(host: Sim2DHost, p: ParamValues): void {
+    const RAP = this.RAP, world = this.world!;
+    const t = this.start + this.step * DT;
+    const prev = this.keysAt(host, this.step - OUTLINE_STEPS);
+    const cur = this.keysAt(host, this.step);
+    const shapes = cur.shapes ?? { bodies: host.bodiesAt(t), obstacles: this.obstacles.length ? host.obstaclesAt(t) : [] };
+    const mode = Math.round(num(p, 'collider'));
+    const remake = (rb: R.RigidBody, descs: R.ColliderDesc[], add: () => void) => {
+      if (!descs.length) return; // nothing to collide with (trimmed away): keep the last outline
+      for (let n = rb.numColliders() - 1; n >= 0; n--) world.removeCollider(rb.collider(n), false);
+      add();
+    };
+    for (const b of this.bodies) {
+      if (cur.bodies[b.index] === prev.bodies[b.index]) continue;
+      const s = shapes.bodies[b.index];
+      const rb = world.getRigidBody(b.handle);
+      if (!s || !rb) continue;
+      const { S } = decompose(s.xf);
+      if (!S.every(Number.isFinite)) continue;
+      const descs = colliderDescs(RAP, s, S, b.dynamic, s.body?.material ? s.body.material.collider : mode);
+      remake(rb, descs, () => this.addColliders(rb, s, descs, p));
+    }
+    for (const o of this.obstacles) {
+      if (cur.obstacles[o.index] === prev.obstacles[o.index]) continue;
+      const s = shapes.obstacles[o.index];
+      const rb = world.getRigidBody(o.handle);
+      if (!s || !rb) continue;
+      const { S } = decompose(s.xf);
+      if (!S.every(Number.isFinite)) continue;
+      const descs = colliderDescs(RAP, s, S, false, 0);
+      remake(rb, descs, () => this.addObstacleColliders(rb, s, descs, p));
+    }
+  }
+
   private stepOnce(host: Sim2DHost): void {
     const world = this.world!;
     const t = this.start + this.step * DT;
     const p = this.paramsAt(host, t);
+    if (this.live && this.step > 0 && this.step % OUTLINE_STEPS === 0) this.refreshOutlines(host, p);
     if (this.flags.animated) {
       const g = vec(p, 'gravity', [0, -980]);
       world.gravity = { x: g[0] / PX, y: g[1] / PX };
