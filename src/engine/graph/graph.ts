@@ -7,7 +7,7 @@ import { parseUniforms } from '../shaders/glsl';
 import { shadertoyParamSpecs } from '../shaders/shadertoy';
 import { SIGNAL_LABELS, SIGNAL_PARAMS } from '../signals';
 import { FIELD_FALLOFFS, FIELD_SHAPES } from '../fields';
-import { connectParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
+import { connectParams, physics2dParams, pinParams, ropeParams, duplicatorParams, EFFECTOR_DEFAULTS, EFFECTOR_OWN, effectorParams, followParams, MODIFIER_PARAMS, render2dParams, style2d, transform2d } from '../shape2d/params';
 import { defaultSplinePoint, LATHE_PROFILES, PROFILE_SHAPES, SPLINE_KINDS, SWEEP_LINES, TERRAIN_MODES } from '../render/geometry/spline';
 
 /**
@@ -1025,6 +1025,33 @@ NODE_TYPES.connect2d = {
   inputs: { shapes: { type: 'shape', multi: true } },
   outputs: { shape: 'shape' },
   params: [...connectParams(), ...transform2d(), ...style2d(false, true)],
+};
+
+// 2D physics (physics/sim2d.ts, shape2d/physicsNodes.ts)
+NODE_TYPES.physics2d = {
+  type: 'physics2d',
+  label: 'Physics 2D',
+  category: '2d',
+  // shapes: the bodies; colliders: fixed (or animated) obstacles; fields push and pull
+  inputs: { shapes: { type: 'shape', multi: true }, colliders: { type: 'shape', multi: true }, fields: { type: 'field', multi: true } },
+  outputs: { shape: 'shape' },
+  params: physics2dParams(),
+};
+NODE_TYPES.rope2d = {
+  type: 'rope2d',
+  label: 'Rope 2D',
+  category: '2d',
+  inputs: { shapes: { type: 'shape', multi: true } },
+  outputs: { shape: 'shape' },
+  params: [...ropeParams(), ...style2d(true, true).filter((s) => s.name !== 'visible')],
+};
+NODE_TYPES.pin2d = {
+  type: 'pin2d',
+  label: 'Pin 2D',
+  category: '2d',
+  inputs: { shapes: { type: 'shape', multi: true }, to: { type: 'shape' } },
+  outputs: { shape: 'shape' },
+  params: pinParams(),
 };
 
 // effectors: per-copy animation wired into a Duplicator or Group 2D (shape2d/effectors.ts)

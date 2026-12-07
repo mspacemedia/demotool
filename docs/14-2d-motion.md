@@ -102,6 +102,54 @@ When a shape is selected, adding a **Follow** wraps it and makes it the leader a
 
 Follow reads the leader at past moments, so it is exact when you scrub: no simulation, the same at every frame.
 
+## Physics
+
+A **Physics 2D** node makes the shapes wired into it fall, bounce, stack and collide. Its output is the moved shapes: wire it into the Render 2D (or into a Group, Connect…), so everything after it sees the simulated motion. Select a shape, a Group or a Duplicator and add a Physics 2D to wrap it.
+
+```
+Duplicator ─┐
+Rope 2D ────┼─► Physics 2D ─► Render 2D
+Pin 2D ─────┘      ▲   ▲
+Shelf (rectangle) ─┘   └─ Field (push / attract)
+```
+
+- **shapes**: the bodies. Each shape (each copy of a Duplicator, each letter of a per-letter Text) becomes a body, starting where it is at the **start at** time. Before that time the shapes stay where their own animation puts them.
+- **colliders**: obstacles that never fall: floors, ramps, bowls, letters to bounce off. Their outlines collide exactly, concave ones included. If they are animated (keys, modulators, effectors), they move and push the bodies along. They are drawn too.
+- **fields**: [Fields](05-3d.md) push and attract the bodies (their **push** and **attract** settings; **field unit** sets how many pixels a field unit is).
+
+| Group | Settings |
+|---|---|
+| **Simulation** | **on**, **start at**, **speed** (slow motion below 1), **gravity** (px/s²; 0, 0 floats), **iterations** (more = stiffer stacks and chains) |
+| **Bodies** | **shapes are** dynamic or static, **collider** (auto: circles and upright rectangles exactly, anything else as its convex hull; or force circle / box / hull), **density**, **bounce**, **friction**, **damping** (air drag), **start velocity** and **random velocity**, **start spin** and **random spin**, **no rotation** |
+| **Walls** | **floor**, **sides**, **ceiling**, **bounds** (the box the walls make, centred on the origin: 1920 × 1080 is the frame), their **bounce** and **friction** (colliders use them too) |
+| **Forces** | **field unit**, **beat kick** (velocity every body gets on each beat, **kick every** beat / 2 beats / bar / half beat, **kick random** varies it per body) |
+
+Body colours, gradients and other looks can keep animating while the bodies move. Animating a body's size doesn't change its collider, which is made at the start.
+
+### Rope 2D
+
+A chain of links from **from** to **to**, joined end to end and pinned there (**pin start**, **pin end**). **slack** above 1 makes the rope longer than the gap, so it starts sagging. **joints**: pin joints give stiff links, springs make it stretchy (**stiffness**, **damping**). **draw as**: the links, a smooth line through them (**line width** and the stroke colour), or both. The links are rounded bars (**link width** and the fill), or the shapes wired into the rope (each wired shape is one link, taken in turn). Links of ropes pass through each other unless **links collide** is on; they always hit other bodies.
+
+Wire the rope into a Physics 2D. Put it in a Duplicator first (and the Duplicator into the Physics 2D) to make many ropes, a curtain or a bead garland.
+
+### Pin 2D
+
+Joins shapes to the world or to another shape: wire the shapes into **shapes** and, optionally, another shape into **to**. Then wire the Pin 2D (not the shapes) into the Physics 2D: shapes wired into *to* come out of the pin too.
+
+| Setting | |
+|---|---|
+| **joint** | *pin*: it swings round the point; *spring*: pulled back towards it; *rope*: free, but never farther than the length |
+| **pins** | the first shape only, or every shape (every copy of a Duplicator hangs on its own pin) |
+| **anchor** | the point on the shape, in its own space (0, 50 is 50 px above its centre) |
+| **pin in place** | fixed in the world where the anchor is when the simulation starts; off: at **target** |
+| **to anchor** | the point on the shape wired into *to* |
+| **start length**, **length** | spring rest length / rope length (on: the distance at the start) |
+| **stiffness**, **damping** | spring strength and settling |
+
+### Exactness
+
+The simulation runs in fixed steps of scene time from **start at**, and the shapes' and the node's keys and modulators are read at each step's own time. Snapshots let it seek back without starting over. Scrubbing, playback and video export therefore give the same frames. Edits to anything that moves the bodies (not colours) start the simulation over. The 2D physics engine (Rapier, about 3.4 MB) loads the first time a Physics 2D node is used, and HTML exports include it only when the project has one.
+
 ## Effectors
 
 Effectors are like Cavalry's behaviours. Each copy gets its own **value** from an effector: a noise, a wave, a random number, a staggered ramp, the music… That value then drives the effector's amounts. Wire effectors into a Duplicator's or a Group 2D's **effectors** input. Several effectors apply in **wire order**, each one on top of the result of the ones before it.

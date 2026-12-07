@@ -13,12 +13,10 @@ import type { ObjectRuntime } from '../render/objects';
 import { isSurfaceMesh } from '../render/outline';
 import { fieldForce, type Field } from '../fields';
 import type { Rapier } from './rapier';
+import { Snapshots } from './snapshots';
 
 export const PHYSICS_HZ = 120;
 const DT = 1 / PHYSICS_HZ;
-/** steps between snapshots (doubles when the memory budget is reached) */
-const SNAP_EVERY = 60;
-const SNAP_BUDGET = 128 * 1024 * 1024;
 const MAX_HULL_POINTS = 3000;
 const DEG = Math.PI / 180;
 
@@ -163,9 +161,7 @@ export class PhysicsSim {
   private floor: number | null = null;
   private step = 0;
   private start = 0;
-  private snapEvery = SNAP_EVERY;
-  private snaps = new Map<number, Uint8Array>();
-  private snapBytes = 0;
+  private snaps = new Snapshots();
   private signature = '';
   private structure = '';
   private projectRef: Project | null = null;
@@ -208,7 +204,7 @@ export class PhysicsSim {
     if (target < this.step) this.restore(target);
     while (this.step < target) {
       this.stepOnce(host);
-      if (this.step % this.snapEvery === 0 && !this.snaps.has(this.step)) this.snapshot();
+      if (this.snaps.due(this.step)) this.snapshot();
     }
     return rebuilt;
   }
@@ -246,8 +242,6 @@ export class PhysicsSim {
     this.bodies = [];
     this.floor = null;
     this.snaps.clear();
-    this.snapBytes = 0;
-    this.snapEvery = SNAP_EVERY;
     this.step = 0;
   }
 
@@ -407,28 +401,14 @@ export class PhysicsSim {
   }
 
   private snapshot(): void {
-    const data = this.world!.takeSnapshot();
-    this.snaps.set(this.step, data);
-    this.snapBytes += data.byteLength;
-    if (this.snapBytes > SNAP_BUDGET) {
-      // keep memory bounded: thin the snapshots out and take them half as often
-      this.snapEvery *= 2;
-      for (const [k, v] of this.snaps) {
-        if (k % this.snapEvery !== 0) {
-          this.snaps.delete(k);
-          this.snapBytes -= v.byteLength;
-        }
-      }
-    }
+    this.snaps.add(this.step, this.world!.takeSnapshot());
   }
 
   private restore(target: number): void {
-    let best = 0;
-    for (const k of this.snaps.keys()) if (k <= target && k > best) best = k;
-    const data = this.snaps.get(best);
-    if (!data) return;
+    const snap = this.snaps.nearest(target);
+    if (!snap) return;
     this.world!.free();
-    this.world = this.RAP.World.restoreSnapshot(data);
-    this.step = best;
+    this.world = this.RAP.World.restoreSnapshot(snap.data);
+    this.step = snap.step;
   }
 }

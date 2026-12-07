@@ -58,6 +58,15 @@ export async function exportHtml(onProgress?: (msg: string) => void): Promise<{ 
     if (src.includes('</')) throw new Error('Physics engine source cannot be embedded safely');
     rapierScript = `<script id="demo-rapier" type="text/plain">${src}</script>`;
   }
+  let rapier2dScript = '';
+  if (project.scenes.some((s) => s.graph.nodes.some((n) => n.type === 'physics2d'))) {
+    onProgress?.('Embedding the 2D physics engine…');
+    const r = await fetch(`${import.meta.env.BASE_URL}_player/rapier2d.mjs`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('2D physics engine missing from the player build. Run "npm run build:player".');
+    const src = await r.text();
+    if (src.includes('</')) throw new Error('2D physics engine source cannot be embedded safely');
+    rapier2dScript = `<script id="demo-rapier2d" type="text/plain">${src}</script>`;
+  }
   // the tracker player goes in only when the music includes a module (~2 MB as base64: its WebAssembly is
   // stored as raw bytes, NULs included, which an HTML parser would not leave alone)
   let openmptScript = '';
@@ -71,7 +80,7 @@ export async function exportHtml(onProgress?: (msg: string) => void): Promise<{ 
   const json = JSON.stringify({ project, assets }).replace(/</g, '\\u003c');
   const title = (project.meta.title || 'demo').replace(/[<&]/g, '');
   const html = template
-    .replace(PLACEHOLDER, () => `<script id="demo-data" type="application/json">${json}</script>${rapierScript}${openmptScript}`)
+    .replace(PLACEHOLDER, () => `<script id="demo-data" type="application/json">${json}</script>${rapierScript}${rapier2dScript}${openmptScript}`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`);
   const blob = new Blob([html], { type: 'text/html' });
   return { blob, bytes: blob.size, missing };

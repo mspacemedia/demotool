@@ -6,6 +6,9 @@ import { BEAT_EVERY, EASES, EFFECT_MODES, NOISE_BY, STAGGER_ORDERS, WAVES } from
 import { BLENDS_2D, CAPS, JOINS } from './types';
 import { BOOLEAN_OPS, OFFSET_JOINS, TRIM_MODES, WARP_MODES } from './modifiers';
 import { CONNECT_MODES } from './chains';
+import { ROPE_DRAW, ROPE_JOINTS } from './physicsNodes';
+import { JOINTS } from './types';
+import { BEAT_KICK_EVERY, BODY_KINDS_2D, COLLIDERS_2D } from '../physics/sim2d';
 
 const deg = { unit: '°' };
 const px = { unit: 'px' };
@@ -231,6 +234,71 @@ export const connectParams = (): ParamSpec[] => [
   param('fadeDistance', 'float', 1, { toggle: true, label: 'fade by distance', tooltip: 'Plexus / rays: longer lines are fainter' }),
   param('target', 'vec2', [0, 0], { min: -1500, max: 1500, ...px, tooltip: 'Lines to a point: where the rays meet' }),
 ];
+
+/** Physics 2D: the world, and the bodies made from the shapes wired into it. */
+export const physics2dParams = (): ParamSpec[] => [
+  param('enabled', 'float', 1, { toggle: true, label: 'on', tooltip: 'Off passes the shapes through where they are' }),
+  param('simStart', 'float', 0, { min: 0, max: 600, unit: 's', header: 'Simulation', label: 'start at', tooltip: 'Scene time the simulation starts from (the shapes stay where they are before it)' }),
+  param('simSpeed', 'float', 1, { min: 0, max: 4, label: 'speed', tooltip: 'Slow motion below 1' }),
+  param('gravity', 'vec2', [0, -980], { min: -5000, max: 5000, unit: 'px/s²' }),
+  param('iterations', 'int', 4, { min: 1, max: 32, step: 1, tooltip: 'Solver iterations: more makes stacks and long chains stiffer (slower)' }),
+  param('bodyKind', 'int', 0, { options: BODY_KINDS_2D, header: 'Bodies', label: 'shapes are', tooltip: "What the shapes wired into 'shapes' become (ropes and pinned shapes are always dynamic)" }),
+  param('collider', 'int', 0, { options: COLLIDERS_2D, tooltip: 'Auto: circles and upright rectangles exactly, other shapes as their convex hull (static ones follow the outline)' }),
+  param('density', 'float', 1, { min: 0.01, max: 100, tooltip: 'Mass per area: heavier shapes push lighter ones around' }),
+  param('bounce', 'float', 0.3, { min: 0, max: 1.5 }),
+  param('friction', 'float', 0.5, { min: 0, max: 2 }),
+  param('damping', 'float', 0.05, { min: 0, max: 10, tooltip: 'Air drag: slows moving and spinning bodies' }),
+  param('velocity', 'vec2', [0, 0], { min: -5000, max: 5000, unit: 'px/s', label: 'start velocity' }),
+  param('jitterVelocity', 'vec2', [0, 0], { min: 0, max: 5000, unit: 'px/s', label: 'random velocity', tooltip: 'Each body gets up to this much more or less' }),
+  param('spin', 'float', 0, { min: -3600, max: 3600, unit: '°/s', label: 'start spin' }),
+  param('jitterSpin', 'float', 0, { min: 0, max: 3600, unit: '°/s', label: 'random spin' }),
+  param('lockRotation', 'float', 0, { toggle: true, label: 'no rotation' }),
+  param('floor', 'float', 1, { toggle: true, header: 'Walls' }),
+  param('sides', 'float', 1, { toggle: true }),
+  param('ceiling', 'float', 0, { toggle: true }),
+  param('bounds', 'vec2', [1920, 1080], { min: 10, max: 20000, ...px, tooltip: 'Size of the box the walls make, centred on the origin (1920 × 1080 = the frame)' }),
+  param('wallBounce', 'float', 0.2, { min: 0, max: 1.5, label: 'bounce', tooltip: 'Walls and colliders' }),
+  param('wallFriction', 'float', 0.6, { min: 0, max: 2, label: 'friction', tooltip: 'Walls and colliders' }),
+  param('fieldScale', 'float', 100, { min: 1, max: 2000, ...px, header: 'Forces', label: 'field unit', tooltip: 'Pixels per field unit: fields wired in push and pull the bodies' }),
+  param('beatKick', 'vec2', [0, 0], { min: -5000, max: 5000, unit: 'px/s', label: 'beat kick', tooltip: 'Velocity every body gets on each beat (0 = off)' }),
+  param('beatEvery', 'int', 0, { options: BEAT_KICK_EVERY, label: 'kick every' }),
+  param('kickRandom', 'float', 0.5, { min: 0, max: 1, label: 'kick random', tooltip: 'How much each body’s kick varies' }),
+];
+
+/** Rope 2D: a chain of linked bodies. */
+export const ropeParams = (): ParamSpec[] => [
+  param('count', 'int', 20, { min: 1, max: 300, step: 1, header: 'Rope', label: 'links' }),
+  param('from', 'vec2', [-400, 300], { min: -3000, max: 3000, ...px, tooltip: 'Where the first link starts (pinned there with pin start)' }),
+  param('to', 'vec2', [400, 300], { min: -3000, max: 3000, ...px, tooltip: 'Where the last link ends (pinned there with pin end)' }),
+  param('slack', 'float', 1.2, { min: 0.2, max: 4, tooltip: 'Rope length as a multiple of the distance from start to end: above 1 it sags' }),
+  param('pinStart', 'float', 1, { toggle: true, label: 'pin start' }),
+  param('pinEnd', 'float', 1, { toggle: true, label: 'pin end' }),
+  param('jointKind', 'int', 0, { options: ROPE_JOINTS, label: 'joints' }),
+  param('stiffness', 'float', 200, { min: 0, max: 5000, tooltip: 'Springs: how hard they pull back' }),
+  param('damping', 'float', 5, { min: 0, max: 200, tooltip: 'Springs: how quickly the stretching settles' }),
+  param('linksCollide', 'float', 0, { toggle: true, label: 'links collide', tooltip: 'Links of ropes bump into each other (off: they pass through, smoother)' }),
+  param('drawAs', 'int', 0, { options: ROPE_DRAW, label: 'draw as' }),
+  param('linkWidth', 'float', 14, { min: 1, max: 200, ...px, label: 'link width', tooltip: 'Thickness of the default links (when no shape is wired in)' }),
+  param('lineWidth', 'float', 6, { min: 0.5, max: 200, ...px, label: 'line width' }),
+  param('visible', 'float', 1, { toggle: true }),
+];
+
+/** Pin 2D: joins shapes to the world or to another shape. */
+export const pinParams = (): ParamSpec[] => [
+  param('jointKind', 'int', 0, { options: JOINTS, header: 'Pin', label: 'joint', tooltip: 'Pin: it swings round the point. Spring: pulled back towards it. Rope: can’t get farther than the length' }),
+  param('which', 'int', 0, { options: ['First shape', 'Every shape'], label: 'pins' }),
+  param('anchor', 'vec2', [0, 50], { min: -2000, max: 2000, ...px, tooltip: 'The point on the shape (its own space: 0, 50 is 50 px above its centre)' }),
+  param('inPlace', 'float', 1, { toggle: true, label: 'pin in place', tooltip: "Fixed where the anchor is when the simulation starts (else at 'target')" }),
+  param('target', 'vec2', [0, 300], { min: -3000, max: 3000, ...px, tooltip: "The world point it is joined to (with pin in place off and nothing wired into 'to')" }),
+  param('toAnchor', 'vec2', [0, 0], { min: -2000, max: 2000, ...px, label: 'to anchor', tooltip: "The point on the shape wired into 'to' (its own space)" }),
+  param('keepDistance', 'float', 1, { toggle: true, label: 'start length', tooltip: 'Spring / rope length = the distance when the simulation starts' }),
+  param('length', 'float', 100, { min: 0, max: 3000, ...px }),
+  param('stiffness', 'float', 50, { min: 0, max: 5000, tooltip: 'Spring: how hard it pulls' }),
+  param('damping', 'float', 2, { min: 0, max: 200, tooltip: 'Spring: how quickly it settles' }),
+];
+
+/** Params that only change how shapes look (editing them never restarts a 2D simulation). */
+export const LOOK_PARAMS_2D = new Set(style2d(true, true).map((s) => s.name).filter((n) => n !== 'strokeWidth' && n !== 'visible'));
 
 export const ANTIALIAS = ['Off', '4×', '8×'];
 

@@ -59,6 +59,47 @@ export interface Shape2 {
   index?: number;
   /** copies made by the Duplicator that made this shape */
   count?: number;
+  /** physics settings from a Rope 2D / Pin 2D node (read by the Physics 2D node) */
+  body?: BodyTag;
+  /** drawn as a line through these bodies' points once the Physics 2D node has moved them (a rope drawn as a line) */
+  through?: Through;
+}
+
+export const JOINT = { pin: 0, spring: 1, rope: 2 } as const;
+export const JOINTS = ['Pin', 'Spring', 'Rope'];
+
+/** A joint from this body to another one (`to`, a body id) or to a point of the world. */
+export interface JointSpec {
+  to?: string;
+  /** on this body, in its own space */
+  anchor: [number, number];
+  /** on the other body (its own space), or the world point (Physics 2D space) when there is no `to` */
+  target: [number, number];
+  /** world target = where `anchor` is when the simulation starts (pin in place) */
+  inPlace?: boolean;
+  kind: number;
+  /** spring rest length / rope length in px; below 0 = the distance when the simulation starts */
+  length: number;
+  stiffness: number;
+  damping: number;
+}
+
+export interface BodyTag {
+  /** unique within a Physics 2D node's inputs (Duplicator copies get /n appended) */
+  id: string;
+  /** 1 dynamic, 2 static; unset = the Physics 2D node's own setting */
+  kind?: number;
+  joints?: JointSpec[];
+  /** simulated but not drawn (rope links when the rope is drawn as a line) */
+  hidden?: boolean;
+  /** bodies with the same group don't collide with each other (the links of one rope) */
+  group?: string;
+}
+
+export interface Through {
+  /** body id and point on it (its own space), in order */
+  points: { id: string; at: [number, number] }[];
+  smooth: boolean;
 }
 
 export type ShapeList = Shape2[];

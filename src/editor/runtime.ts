@@ -3,6 +3,7 @@ import { analysisFrom, downmix, waveformPeaks, type AnalysisSource } from '../en
 import type { BeatAnalysis } from '../engine/beat';
 import { Engine } from '../engine/engine';
 import { setRapierLoader } from '../engine/physics/rapier';
+import { setRapier2DLoader } from '../engine/physics/rapier2d';
 import { decodeMusic, moduleInfo, setOpenmptLoader, TrackerSync } from '../engine/tracker';
 import { resolveParams } from '../engine/params';
 import { modelMotions } from '../engine/modelMotion';
@@ -18,6 +19,8 @@ import { useView } from './store/view';
 
 // the physics engine (~4 MB of WebAssembly) is only fetched when a scene uses physics
 setRapierLoader(() => import('@dimforge/rapier3d-compat'));
+// its 2D build (~1.5 MB) on the first Physics 2D node
+setRapier2DLoader(() => import('@dimforge/rapier2d-compat'));
 // the tracker player (~1.5 MB) likewise, on the first .mod / .xm / .s3m / .it
 setOpenmptLoader(() => import('chiptune3/libopenmpt.worklet.js').then((m) => m.default()));
 

@@ -5,6 +5,7 @@ import { Engine } from '../engine/engine';
 import { DEFAULT_HITS, hitStrength, hitTimes } from '../engine/hits';
 import { decodeImage, parseModel } from '../engine/loaders';
 import { setRapierLoader } from '../engine/physics/rapier';
+import { setRapier2DLoader } from '../engine/physics/rapier2d';
 import { decodeMusic, moduleInfo, setOpenmptLoader, TrackerSync } from '../engine/tracker';
 import { resolveParams } from '../engine/params';
 import { MASTER_SCOPE, migrateProject, productionEnd, type AssetRef } from '../engine/project';
@@ -23,6 +24,18 @@ interface DemoData {
 setRapierLoader(async () => {
   const src = document.getElementById('demo-rapier')?.textContent;
   if (!src) throw new Error('This demo uses physics, but the physics engine is not embedded in the file');
+  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  try {
+    return await import(/* @vite-ignore */ url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
+// 2D physics engine, likewise embedded only when the demo has a Physics 2D node
+setRapier2DLoader(async () => {
+  const src = document.getElementById('demo-rapier2d')?.textContent;
+  if (!src) throw new Error('This demo uses 2D physics, but the 2D physics engine is not embedded in the file');
   const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
   try {
     return await import(/* @vite-ignore */ url);

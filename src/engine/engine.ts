@@ -35,6 +35,9 @@ import { Render2DRuntime } from './render/render2d';
 import { evalShapeNode, SHAPE_TYPES } from './shape2d/nodes';
 import { EFFECTOR_TYPES, makeEffector, type Effector } from './shape2d/effectors';
 import { textPaths } from './shape2d/text';
+import { LOOK_PARAMS_2D } from './shape2d/params';
+import { loadRapier2D, rapier2d } from './physics/rapier2d';
+import { PhysicsSim2D, throughLines, type Sim2DFlags, type Sim2DHost } from './physics/sim2d';
 import type { Path2, Shape2 } from './shape2d/types';
 import { ShaderProgram, type CompileResult } from './render/shaderProgram';
 import { onFontLoaded, registerFont } from './render/text';
@@ -206,6 +209,10 @@ export class Engine {
   private memo = new Map<string, THREE.Texture | null>();
   /** 2D shape lists of this frame, per node */
   private shapeMemo = new Map<string, Shape2[]>();
+  /** 2D physics simulations by Physics 2D node id */
+  private physics2d = new Map<string, PhysicsSim2D>();
+  private physics2dLoading: Promise<void> | null = null;
+  private physics2dSigs = new Map<string, { project: Project; songOffset: number; sync: number; value: string; flags: Sim2DFlags }>();
   private evaluatingShapes = new Set<string>();
   private effectorMemo = new Map<string, Effector | null>();
   private evaluating = new Set<string>();
@@ -303,6 +310,7 @@ export class Engine {
     for (const [id, rt] of this.imageRuntimes) if (!alive.has(id)) (this.disposeImageRuntime(rt), this.imageRuntimes.delete(id));
     for (const [id, rt] of this.objectRuntimes) if (!alive.has(id)) (rt.dispose(), this.objectRuntimes.delete(id));
     for (const id of this.cameraRuntimes.keys()) if (!alive.has(id)) this.cameraRuntimes.delete(id);
+    for (const [id, sim] of this.physics2d) if (!alive.has(id)) (sim.dispose(), this.physics2d.delete(id));
   }
 
   /** Bring a separate graph preview up to date without sharing its render targets or playback state. */
@@ -1165,7 +1173,8 @@ export class Engine {
     let out: Shape2[] = [];
     try {
       const p = away ? this.paramsAway(scene, node, ctx) : this.params(scene, node, ctx);
-      out = evalShapeNode(node, p, {
+      if (node.type === 'physics2d') out = this.physics2D(scene, node, p, ctx, away);
+      else out = evalShapeNode(node, p, {
         shapes: (port) => this.shapeInputs(scene, node.id, port, ctx, away),
         shapesAt: (port, dt) => this.shapeInputs(scene, node.id, port, this.ctxAtLocal(ctx, ctx.local - dt), true),
         effectors: (port) => this.effectorInputs(scene, node.id, port, ctx, away),
@@ -1187,6 +1196,76 @@ export class Engine {
     if (this.shapeMemo.size > 4000) this.shapeMemo.clear();
     this.shapeMemo.set(key, out);
     return out;
+  }
+
+  /** Physics 2D: the wired shapes moved by the simulation at this frame's time (obstacles come out as they are). */
+  private physics2D(scene: Scene, node: GraphNode, p: ParamValues, ctx: FrameCtx, away: boolean): Shape2[] {
+    const bodies = this.shapeInputs(scene, node.id, 'shapes', ctx, away).flat();
+    const obstacles = this.shapeInputs(scene, node.id, 'colliders', ctx, away).flat();
+    const RAP = rapier2d();
+    if ((p.enabled?.[0] ?? 1) < 0.5 || !RAP) {
+      // first use: load the engine in the background; until then the shapes stay where they are
+      if (!RAP && !this.physics2dLoading) this.physics2dLoading = loadRapier2D().then(() => this.onPhysicsReady?.(), () => undefined);
+      return throughLines([...bodies, ...obstacles]);
+    }
+    let sim = this.physics2d.get(node.id);
+    if (!sim) this.physics2d.set(node.id, (sim = new PhysicsSim2D(RAP)));
+    const project = this.project!;
+    const songOffset = ctx.t - ctx.local;
+    const sig = this.physics2DSignature(scene, node, songOffset);
+    const fieldNodes = this.fieldNodes(scene, node.id);
+    const hasMods = !!project.modulators && Object.keys(project.modulators).some((k) => k.startsWith(`${scene.id}/${node.id}/`));
+    const host: Sim2DHost = {
+      paramsAt: (t) => resolveParams(project, scene.id, node, t, hasMods ? this.modsAt(scene, t + songOffset, t) : undefined),
+      bodiesAt: (t) => this.shapeInputs(scene, node.id, 'shapes', this.ctxAtLocal(ctx, t), true).flat(),
+      obstaclesAt: (t) => this.shapeInputs(scene, node.id, 'colliders', this.ctxAtLocal(ctx, t), true).flat(),
+      fieldsAt: fieldNodes.length ? this.fieldsAtFn(scene, fieldNodes, ctx) : undefined,
+      beatAt: (t) => beatAt(t + songOffset, project.bpm, project.beatOffset),
+      beatsPerBar: project.beatsPerBar,
+    };
+    const poses = sim.posesAt(ctx.local, sig.value, sig.flags, host);
+    return [...sim.apply(bodies, poses), ...obstacles];
+  }
+
+  /**
+   * Everything a 2D simulation depends on: the params (not the looks), keys and modulators of every node feeding
+   * the Physics 2D node, and the music sync. A change starts the simulation over.
+   */
+  private physics2DSignature(scene: Scene, node: GraphNode, songOffset: number): { value: string; flags: Sim2DFlags } {
+    const project = this.project!;
+    const cached = this.physics2dSigs.get(node.id);
+    if (cached && cached.project === project && cached.songOffset === songOffset && cached.sync === this.syncGen) return cached;
+    const keyed = (n: GraphNode) => {
+      const prefix = `${scene.id}/${n.id}/`;
+      const motion = ([k]: [string, unknown]) => k.startsWith(prefix) && !LOOK_PARAMS_2D.has(k.slice(prefix.length).split('/')[0]);
+      return [Object.entries(project.automation).filter(motion), Object.entries(project.modulators ?? {}).filter(motion)];
+    };
+    // nodes upstream of a port (and their own inputs, all the way)
+    const upstream = (ports: string[] | null): GraphNode[] => {
+      const seen = new Set<string>();
+      const out: GraphNode[] = [];
+      const visit = (id: string, only: string[] | null) => {
+        for (const e of scene.graph.edges) {
+          if (e.to !== id || (only && !only.includes(e.toPort)) || seen.has(e.from)) continue;
+          seen.add(e.from);
+          const n = nodeById(scene.graph, e.from);
+          if (n) (out.push(n), visit(n.id, null));
+        }
+      };
+      visit(node.id, ports);
+      return out;
+    };
+    const part = (n: GraphNode) => {
+      const params = Object.keys(n.params).sort().filter((k) => !LOOK_PARAMS_2D.has(k)).map((k) => [k, n.params[k]]);
+      return [n.id, n.type, n.data.text ?? null, n.data.fontAssetId ?? null, params, keyed(n)];
+    };
+    const moving = (n: GraphNode) => keyed(n).some((list) => list.length > 0) || EFFECTOR_TYPES.has(n.type) || n.type === 'warp2d' || n.type === 'follow2d';
+    const all = upstream(null);
+    const flags: Sim2DFlags = { animated: keyed(node).some((list) => list.length > 0), obstaclesMove: upstream(['colliders']).some(moving) };
+    const value = JSON.stringify([part(node), all.map(part), Math.round(songOffset * 1000), this.syncGen, project.bpm, project.beatOffset, project.beatsPerBar]);
+    const sig = { project, songOffset, sync: this.syncGen, value, flags };
+    this.physics2dSigs.set(node.id, sig);
+    return sig;
   }
 
   /** The shape lists wired into a port, one per wire, in wire order. */
@@ -1254,7 +1333,8 @@ export class Engine {
     }
     const p = this.params(scene, node, ctx);
     const background = this.inputImage(scene, node.id, 'background', ctx);
-    const shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat();
+    // rope links drawn as a line aren't drawn themselves
+    const shapes = this.shapeInputs(scene, node.id, 'shapes', ctx).flat().filter((s) => !s.body?.hidden);
     return rt.r2d.render(this.renderer, this.pass, shapes, p, background);
   }
 
@@ -1591,6 +1671,7 @@ export class Engine {
   async prepare(): Promise<void> {
     const project = this.project;
     if (project?.scenes.some((s) => s.graph.nodes.some(usesPhysics))) await loadRapier();
+    if (project?.scenes.some((s) => s.graph.nodes.some((n) => n.type === 'physics2d'))) await loadRapier2D();
   }
 
   private renderText2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
@@ -1952,6 +2033,8 @@ export class Engine {
     this.releaseClipEngines();
     for (const rt of this.imageRuntimes.values()) this.disposeImageRuntime(rt);
     for (const rt of this.objectRuntimes.values()) rt.dispose();
+    for (const sim of this.physics2d.values()) sim.dispose();
+    this.physics2d.clear();
     for (const t of [...this.images.values(), ...this.imageVariants.values()]) t.dispose();
     this.envMap?.dispose();
     this.composite.dispose();

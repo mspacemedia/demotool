@@ -7,6 +7,8 @@ import { type Affine, type Paint, type Path2, type RGBA, type Shape2 } from './t
 import { styledShape, transformOf } from './style';
 import { CHAIN_TYPES, connect, follow, poseOf, type Pose } from './chains';
 import { MODIFIER_TYPES, modifyShapes } from './modifiers';
+import { pin, rope } from './physicsNodes';
+import { throughLines } from '../physics/sim2d';
 
 export { strokeStyleOf, styledShape, transformOf } from './style';
 
@@ -24,7 +26,7 @@ export interface ShapeInputs {
   splinePath?(port: string, unitScale: number, samples: number): Path2 | null;
 }
 
-export const SHAPE_TYPES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator', ...MODIFIER_TYPES, ...CHAIN_TYPES]);
+export const SHAPE_TYPES = new Set(['rect2d', 'ellipse2d', 'polygon2d', 'star2d', 'line2d', 'path2d', 'textShape', 'group2d', 'duplicator', ...MODIFIER_TYPES, ...CHAIN_TYPES, 'rope2d', 'pin2d', 'physics2d']);
 
 /** Text outlines: all paths, and per letter its paths around its own centre (cx, cy). */
 export interface TextOutlines {
@@ -80,6 +82,24 @@ function withCopy(s: Shape2, c: CopyState, parent: Affine, fade: number): Shape2
     out.fill = tinted(s.fill, c.tint, c.tintAmount);
     out.stroke = tinted(s.stroke, c.tint, c.tintAmount);
   }
+  return out;
+}
+
+/** The body ids among some shapes (for renaming them per copy). */
+const idsMemo = new WeakMap<Shape2[], Set<string>>();
+function bodyIds(list: Shape2[]): Set<string> {
+  let ids = idsMemo.get(list);
+  if (!ids) idsMemo.set(list, (ids = new Set(list.flatMap((s) => (s.body ? [s.body.id] : [])))));
+  return ids;
+}
+
+/** Copy n of a shape with physics tags: its body id gets /n appended, and so do joints and lines to bodies of the same copy. */
+export function retag(s: Shape2, i: number, own: Set<string>): Shape2 {
+  if (!s.body && !s.through) return s;
+  const sfx = (id: string) => (own.has(id) ? `${id}/${i}` : id);
+  const out = { ...s };
+  if (s.body) out.body = { ...s.body, id: `${s.body.id}/${i}`, group: s.body.group && `${s.body.group}/${i}`, joints: s.body.joints?.map((j) => (j.to ? { ...j, to: sfx(j.to) } : j)) };
+  if (s.through) out.through = { ...s.through, points: s.through.points.map((q) => ({ ...q, id: sfx(q.id) })) };
   return out;
 }
 
@@ -166,8 +186,9 @@ export function duplicate(p: ParamValues, lists: Shape2[][], path: Shape2[] | nu
     const copy: Affine = mul(m, trs(c.x, c.y, c.rot, c.sx, c.sy));
     const tint = c.tint && c.tintAmount > 0 ? c.tint : null;
     const list = sourcesFor(c.dt);
-    for (const src of list[which] ?? sources[which]) {
-      const shape: Shape2 = { ...src, xf: mul(copy, src.xf), opacity: src.opacity * c.opacity * op, index: i, count: n };
+    const from = list[which] ?? sources[which];
+    for (const src of from) {
+      const shape: Shape2 = { ...retag(src, i, bodyIds(from)), xf: mul(copy, src.xf), opacity: src.opacity * c.opacity * op, index: i, count: n };
       if (tint) {
         shape.fill = tinted(src.fill, tint, c.tintAmount);
         shape.stroke = tinted(src.stroke, tint, c.tintAmount);
@@ -200,6 +221,13 @@ export function evalShapeNode(node: GraphNode, p: ParamValues, inputs: ShapeInpu
     }
     case 'connect2d':
       return connect(p, inputs.shapes('shapes').flat());
+    case 'rope2d':
+      return rope(node.id, p, inputs.shapes('shapes'));
+    case 'pin2d':
+      return pin(node.id, p, inputs.shapes('shapes'), inputs.shapes('to'));
+    case 'physics2d':
+      // the engine simulates it (engine.ts); without a simulation, the shapes as they are
+      return throughLines([...inputs.shapes('shapes').flat(), ...inputs.shapes('colliders').flat()]);
     case 'group2d':
       return group(p, inputs.shapes('shapes'), inputs.effectors?.('effectors') ?? []);
     case 'duplicator': {
