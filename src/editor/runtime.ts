@@ -73,8 +73,12 @@ function reconcileClipNames() {
   }
 }
 
+/** when the project last changed (scenes are warmed once edits settle) */
+let projectChangedAt = 0;
+
 function syncProject() {
   const { project } = useEditor.getState();
+  projectChangedAt = performance.now();
   engine.setProject(project);
   assetLoader.sync(project.assets);
   queueMicrotask(reconcileClipNames);
@@ -329,12 +333,18 @@ export function setExporting(on: boolean): void {
 /** VJ mode takes over the render loop while active (see vj/vjStore.ts). */
 export const live: { tick: (() => void) | null } = { tick: null };
 
+/** One scene a frame, before the frame: draw scenes ahead of their first real frame, so transitions into them don't stall. */
+function warmUpScenes(t: number) {
+  if (performance.now() - projectChangedAt > 500) engine.warmUp(t);
+}
+
 function loop() {
   if (exporting) {
     requestAnimationFrame(loop);
     return;
   }
   if (live.tick) {
+    warmUpScenes(Number.NaN);
     live.tick();
     frames++;
     const now = performance.now();
@@ -347,6 +357,7 @@ function loop() {
     return;
   }
   const t = transport.time();
+  warmUpScenes(t);
   engine.renderAt(t, engine.editorView ? useEditor.getState().selectedSceneId : undefined);
   for (const fn of outputListeners) fn(t);
   applyMasterParams(t);

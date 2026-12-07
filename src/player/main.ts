@@ -136,6 +136,9 @@ async function main() {
     requestAnimationFrame(frame);
   };
   await engine.prepare();
+  // draw every scene once before playback (shaders, images, geometry, physics...), so no transition stalls on its first frame
+  startBtn.textContent = 'Preparing…';
+  while (engine.warmUp()) await new Promise(requestAnimationFrame);
   engine.renderAt(0);
   requestAnimationFrame(frame);
 

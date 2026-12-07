@@ -91,37 +91,58 @@ export function physicsSignature(project: Project, scene: Scene, r3d: GraphNode,
   return JSON.stringify([part(r3d), objects.map(part), deps.map(part), project.bpm, project.beatOffset]);
 }
 
-/** Vertices (and triangles) of everything under `part`, in the body's frame (part's world pose without scale). */
-function partGeometry(part: THREE.Object3D, bodyInv: THREE.Matrix4): { points: Float32Array; indices: Uint32Array } {
-  const pts: number[] = [];
-  const idx: number[] = [];
-  const m = new THREE.Matrix4();
-  const v = new THREE.Vector3();
+/**
+ * Vertices of everything under `part` in the body's frame (part's world pose without scale), their bounds, and the
+ * triangles when `withIndices` (only triangle-mesh colliders need them). Detailed letters and models have many
+ * vertices: this runs when a world is built, so it fills typed arrays directly.
+ */
+function partGeometry(part: THREE.Object3D, bodyInv: THREE.Matrix4, withIndices: boolean): { points: Float32Array; indices: Uint32Array; center: THREE.Vector3; half: THREE.Vector3 } {
+  const meshes: { pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; index: THREE.BufferAttribute | null; m: THREE.Matrix4 }[] = [];
+  let nPts = 0;
+  let nIdx = 0;
   part.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!isSurfaceMesh(mesh) || !mesh.geometry) return;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos) return;
-    m.multiplyMatrices(bodyInv, mesh.matrixWorld);
-    const base = pts.length / 3;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).applyMatrix4(m);
-      pts.push(v.x, v.y, v.z);
-    }
     const index = mesh.geometry.getIndex();
-    if (index) for (let i = 0; i < index.count; i++) idx.push(base + index.getX(i));
-    else for (let i = 0; i < pos.count; i++) idx.push(base + i);
+    meshes.push({ pos, index, m: new THREE.Matrix4().multiplyMatrices(bodyInv, mesh.matrixWorld) });
+    nPts += pos.count;
+    nIdx += index ? index.count : pos.count;
   });
-  return { points: new Float32Array(pts), indices: new Uint32Array(idx) };
-}
-
-function bounds(points: Float32Array): { center: THREE.Vector3; half: THREE.Vector3 } {
-  const box = new THREE.Box3();
-  const v = new THREE.Vector3();
-  for (let i = 0; i < points.length; i += 3) box.expandByPoint(v.set(points[i], points[i + 1], points[i + 2]));
-  const center = box.getCenter(new THREE.Vector3());
-  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5).max(new THREE.Vector3(0.005, 0.005, 0.005));
-  return { center, half };
+  const points = new Float32Array(nPts * 3);
+  const indices = new Uint32Array(withIndices ? nIdx : 0);
+  let lo = [Infinity, Infinity, Infinity];
+  let hi = [-Infinity, -Infinity, -Infinity];
+  let p = 0;
+  let k = 0;
+  for (const { pos, index, m } of meshes) {
+    const e = m.elements;
+    const base = p / 3;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15] || 1);
+      const px = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+      const py = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+      const pz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+      points[p++] = px;
+      points[p++] = py;
+      points[p++] = pz;
+      if (px < lo[0]) lo[0] = px;
+      if (py < lo[1]) lo[1] = py;
+      if (pz < lo[2]) lo[2] = pz;
+      if (px > hi[0]) hi[0] = px;
+      if (py > hi[1]) hi[1] = py;
+      if (pz > hi[2]) hi[2] = pz;
+    }
+    if (!withIndices) continue;
+    if (index) for (let i = 0; i < index.count; i++) indices[k++] = base + index.getX(i);
+    else for (let i = 0; i < pos.count; i++) indices[k++] = base + i;
+  }
+  if (!nPts) lo = hi = [0, 0, 0];
+  const center = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+  const half = new THREE.Vector3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).multiplyScalar(0.5).max(new THREE.Vector3(0.005, 0.005, 0.005));
+  return { points, indices, center, half };
 }
 
 function hullPoints(points: Float32Array): Float32Array {
@@ -135,15 +156,14 @@ function hullPoints(points: Float32Array): Float32Array {
 }
 
 function colliderDescs(RAP: Rapier, part: THREE.Object3D, bodyInv: THREE.Matrix4, mode: number, kind: number, meshShape: number | null): R.ColliderDesc[] {
-  const { points, indices } = partGeometry(part, bodyInv);
-  if (points.length < 9) return [];
-  const { center, half } = bounds(points);
   if (mode === COLLIDER.auto) {
     if (meshShape === MESH_BOX || meshShape === MESH_PLANE) mode = COLLIDER.box;
     else if (meshShape === MESH_SPHERE) mode = COLLIDER.sphere;
     else if (meshShape === MESH_CYLINDER) mode = -1;
     else mode = kind === BODY.dynamic ? COLLIDER.hull : COLLIDER.mesh;
   }
+  const { points, indices, center, half } = partGeometry(part, bodyInv, mode === COLLIDER.mesh);
+  if (points.length < 9) return [];
   let desc: R.ColliderDesc | null = null;
   if (mode === COLLIDER.box) desc = RAP.ColliderDesc.cuboid(half.x, half.y, half.z);
   else if (mode === COLLIDER.sphere) desc = RAP.ColliderDesc.ball(Math.max(half.x, half.y, half.z));

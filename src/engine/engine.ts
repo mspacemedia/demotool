@@ -161,6 +161,17 @@ interface Render2DImageRuntime {
 }
 type ImageRuntime = ShaderRuntime | Render3DRuntime | BloomRuntime | PixelSortRuntime | RetroRuntime | Text2DImageRuntime | ScrollerImageRuntime | ImageNodeImageRuntime | Render2DImageRuntime;
 
+/** Width of a parked clip engine's render targets (it keeps everything else it built, small). */
+const PARK_WIDTH = 64;
+
+/** A timeline with blend modes draws each clip with an engine of its own. */
+function isLayered(project: Project | null): boolean {
+  return !!project?.timeline.clips.some((clip) => clip.blendMode && CLIP_BLEND_MODES.indexOf(clip.blendMode) > 0);
+}
+
+/** The prefiltered room environment, shared by every engine drawing with a renderer. */
+const roomEnvs = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
+
 /**
  * The renderer shared by the editor, the standalone player and the video exporter.
  * Each frame, the active clip's scene graph is evaluated from its Output node: image nodes render on demand
@@ -298,6 +309,8 @@ export class Engine {
       this.physics2dSigs.clear();
       for (const sim of this.physics2d.values()) sim.dispose();
       this.physics2d.clear();
+      // scenes warmed while the font loaded had no letters: warm them again
+      this.warmed.clear();
     });
   }
 
@@ -365,6 +378,7 @@ export class Engine {
     for (const [k, v] of this.imageVariants) if (k.startsWith(`${assetId}|`)) (v.dispose(), this.imageVariants.delete(k));
     const env = this.assetEnvs.get(assetId);
     if (env) (env.env.dispose(), env.sky.dispose(), this.assetEnvs.delete(assetId));
+    this.inputsGen++;
     if (!source) return;
     const tex = source instanceof THREE.Texture ? source : new THREE.Texture(source as THREE.Texture['image']);
     tex.needsUpdate = true;
@@ -372,12 +386,14 @@ export class Engine {
   }
 
   setModel(assetId: string, source: ModelSource | null): void {
+    this.inputsGen++;
     if (source) this.models.set(assetId, source);
     else this.models.delete(assetId);
   }
 
   setFont(assetId: string, buffer: ArrayBuffer): void {
     registerFont(assetId, buffer);
+    this.inputsGen++;
   }
 
   /** Shadertoy iMouse convention: xy = position while pressed, zw = click position (negative when released). */
@@ -603,9 +619,15 @@ export class Engine {
 
   private environment(): THREE.Texture {
     if (!this.envMap) {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      pmrem.dispose();
+      // one per renderer: clip engines of a layered timeline come and go, and the warm-up makes it ahead of time
+      let env = roomEnvs.get(this.renderer);
+      if (!env) {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
+        roomEnvs.set(this.renderer, env);
+      }
+      this.envMap = env;
     }
     return this.envMap;
   }
@@ -1151,6 +1173,9 @@ export class Engine {
     r.setRenderTarget(r3d.msaa);
     r.setClearColor(0x000000, 0);
     r.clear();
+    // warming up: compile every material in the scene, also of objects out of view or hidden now (three only
+    // compiles what it draws, so pieces flying in later would stall their first frame)
+    if (this.warming) r.compile(r3d.scene, camera);
     r.render(r3d.scene, camera);
     if (view?.underlay) r3d.scene.remove(view.underlay);
     r.setClearColor(0x000000, 1);
@@ -1702,10 +1727,99 @@ export class Engine {
     const project = this.project;
     if (project?.scenes.some((s) => s.graph.nodes.some(usesPhysics))) await loadRapier();
     if (project?.scenes.some((s) => s.graph.nodes.some((n) => n.type === 'physics2d'))) await loadRapier2D();
-    // 2D text shapes need their font's outlines (an empty first frame would leave them out of 2D physics)
+    // text needs its font's outlines (an empty first frame would leave 2D text shapes out of 2D physics, and the
+    // warm-up would have no letters to build)
     const fontKeys = new Set<string>();
-    for (const s of project?.scenes ?? []) for (const n of s.graph.nodes) if (n.type === 'textShape') fontKeys.add(String(n.data.fontAssetId ?? DEFAULT_FONT) || DEFAULT_FONT);
+    for (const s of project?.scenes ?? []) for (const n of s.graph.nodes) if (n.type === 'textShape' || n.type === 'text') fontKeys.add(String(n.data.fontAssetId ?? DEFAULT_FONT) || DEFAULT_FONT);
     await Promise.all([...fontKeys].map(loadFont));
+  }
+
+  // ---------- warm-up ----------
+
+  /**
+   * What has been drawn ahead of time: by scene (one engine draws them all), or by clip on a layered timeline (each
+   * clip has an engine of its own), with the scene object and the inputs generation it was drawn with.
+   */
+  private warmed = new Map<string, { scene: Scene; inputs: number }>();
+  /** bumped when images, models or fonts change, so scenes are drawn again with them */
+  private inputsGen = 0;
+
+  /**
+   * Draw one scene ahead of its first real frame, with the engine that will draw it, so that frame doesn't stall: every
+   * node's setup (shaders compiled and linked, images uploaded, geometry, physics worlds, text, render targets) is done
+   * here instead of at the transition. The next clip to start after `now` goes first; with `now`, clips playing then
+   * are skipped (they are being drawn anyway). Returns false when there was nothing to do.
+   *
+   * Call it before a frame is rendered (it uses the frame's working state), once a frame, or in a loop before playback
+   * (awaiting a frame between calls).
+   */
+  warmUp(now = Number.NaN): boolean {
+    const project = this.project;
+    if (!project) return false;
+    // VJ mode draws every scene with this engine, layered timeline or not
+    const layered = !this.live && isLayered(project);
+    const from = Number.isFinite(now) ? now : 0;
+    const playing = Number.isFinite(now) ? activeClips(project, now) : [];
+    let pick: { key: string; scene: Scene; clip?: Clip; order: number } | null = null;
+    const consider = (key: string, scene: Scene, order: number, clip?: Clip) => {
+      const done = this.warmed.get(key);
+      if (done && done.scene === scene && done.inputs === this.inputsGen) return;
+      if (!pick || order < pick.order) pick = { key, scene, clip, order };
+    };
+    for (const clip of project.timeline.clips) {
+      const scene = project.scenes.find((s) => s.id === clip.sceneId);
+      if (!scene || playing.some((c) => (layered ? c.id === clip.id : c.sceneId === clip.sceneId))) continue;
+      // upcoming clips by how soon they start, then ones already past (they can be scrubbed back to)
+      consider(layered ? clip.id : scene.id, scene, clip.start >= from ? clip.start - from : 1e9 + clip.start, clip);
+    }
+    // scenes on no clip (VJ mode plays them)
+    if (!layered) for (const scene of project.scenes) if (!project.timeline.clips.some((c) => c.sceneId === scene.id)) consider(scene.id, scene, 2e9);
+    if (!pick) return false;
+    const { key, scene, clip } = pick as { key: string; scene: Scene; clip?: Clip };
+    const t = clip ? clip.start + Math.min(clip.duration / 2, 1 / 120) : 0;
+    const local = clip ? clipLocalTime(clip, t) : 0;
+    const target = this.renderer.getRenderTarget();
+    if (layered && clip) {
+      const evaluator = this.clipEngine(clip);
+      evaluator.syncPreviewInputs(this);
+      evaluator.park();
+      evaluator.warmScene(scene, t, local);
+      evaluator.park();
+    } else this.warmScene(scene, t, local);
+    this.renderer.setRenderTarget(target);
+    this.warmed.set(key, { scene, inputs: this.inputsGen });
+    return true;
+  }
+
+  /** set while warmScene draws (3D renders then compile every material, not only the ones in view) */
+  private warming = false;
+
+  private warmScene(scene: Scene, t: number, local: number): void {
+    const info = this.beginTimelineFrame(t);
+    const ctx: FrameCtx = { t, local, beat: info.beat, fft: info.fft, hitAge: info.hitAge, trackerAge: info.trackerAge };
+    this.warming = true;
+    try {
+      this.prefillHistories(scene, ctx);
+      this.evalSceneOutput(scene.id, ctx);
+    } finally {
+      this.warming = false;
+    }
+  }
+
+  /** A clip engine that isn't drawing: tiny render targets and no simulation state, everything else kept for its next turn. */
+  private park(): void {
+    this.resizeTargets(PARK_WIDTH, Math.max(1, Math.round((PARK_WIDTH * 9) / 16)));
+    for (const rt of this.imageRuntimes.values()) if (rt.kind === 'shader' && rt.sim) (rt.sim.dispose(), (rt.sim = undefined));
+  }
+
+  /** The engine drawing a clip of a layered timeline (separate runtimes give copies of a scene their own feedback and physics). */
+  private clipEngine(clip: Clip): Engine {
+    let evaluator = this.clipEngines.get(clip.id);
+    if (!evaluator) {
+      evaluator = new Engine(this.renderer);
+      this.clipEngines.set(clip.id, evaluator);
+    }
+    return evaluator;
   }
 
   private renderText2D(scene: Scene, node: GraphNode, ctx: FrameCtx): THREE.Texture | null {
@@ -1872,12 +1986,19 @@ export class Engine {
     this.pass.render(this.renderer, this.composite, null);
   }
 
-  private releaseClipEngines(active: readonly Clip[] = []): void {
+  /** Clip engines not in `active` are parked while their clip is still on the timeline (`keep`), otherwise disposed. */
+  private releaseClipEngines(active: readonly Clip[] = [], keep = false): void {
     const ids = new Set(active.map((clip) => clip.id));
+    const onTimeline = keep && this.project ? new Set(this.project.timeline.clips.map((clip) => clip.id)) : null;
     for (const [id, evaluator] of this.clipEngines) {
       if (ids.has(id)) continue;
+      if (onTimeline?.has(id)) {
+        evaluator.park();
+        continue;
+      }
       evaluator.dispose();
       this.clipEngines.delete(id);
+      this.warmed.delete(id);
     }
     if (!ids.size && this.timelineLayers) {
       this.timelineLayers.dispose();
@@ -1890,16 +2011,12 @@ export class Engine {
     const project = this.project!;
     let below: THREE.Texture = this.black;
     let hasBelow = false;
-    this.releaseClipEngines(clips);
+    this.releaseClipEngines(clips, true);
     for (let i = clips.length - 1; i >= 0; i--) {
       const clip = clips[i];
       const scene = project.scenes.find((s) => s.id === clip.sceneId);
       if (!scene) continue;
-      let evaluator = this.clipEngines.get(clip.id);
-      if (!evaluator) {
-        evaluator = new Engine(this.renderer);
-        this.clipEngines.set(clip.id, evaluator);
-      }
+      const evaluator = this.clipEngine(clip);
       evaluator.resizeTargets(this.width, this.height);
       evaluator.syncPreviewInputs(this);
       evaluator.editorView = this.editorView;
@@ -1954,13 +2071,13 @@ export class Engine {
     const { beat, fft, hitAge, trackerAge } = info;
     const r = this.renderer;
     const clips = project ? activeClips(project, t) : [];
-    const layered = project?.timeline.clips.some((clip) => clip.blendMode && CLIP_BLEND_MODES.indexOf(clip.blendMode) > 0);
-    if (!layered || !clips.length) this.releaseClipEngines();
+    const layered = isLayered(project);
+    if (!layered || !clips.length) this.releaseClipEngines([], layered);
     const top = clips[0];
     const editClip = editSceneId && top?.sceneId !== editSceneId ? clips.find((clip) => clip.sceneId === editSceneId) : undefined;
     const editScene = editClip && project?.scenes.find((scene) => scene.id === editClip.sceneId);
     if (editClip && editScene) {
-      if (layered) this.releaseClipEngines(clips);
+      if (layered) this.releaseClipEngines(clips, true);
       info.sceneId = editScene.id;
       info.isolatedScene = true;
       const ctx: FrameCtx = { t, local: clipLocalTime(editClip, t), beat, fft, hitAge, trackerAge };
@@ -2076,7 +2193,7 @@ export class Engine {
     for (const sim of this.physics2d.values()) sim.dispose();
     this.physics2d.clear();
     for (const t of [...this.images.values(), ...this.imageVariants.values()]) t.dispose();
-    this.envMap?.dispose();
+    if (this.ownsRenderer && this.envMap) (this.envMap.dispose(), roomEnvs.delete(this.renderer));
     this.composite.dispose();
     this.black.dispose();
     this.audioTex.dispose();

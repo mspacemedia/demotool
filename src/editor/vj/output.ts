@@ -66,7 +66,10 @@ export function startOutput(): void {
   window.addEventListener('beforeunload', () => ch.postMessage({ type: 'bye' } satisfies VJMessage));
 
   const loop = () => {
-    if (project && state) engine.renderLive(programFrame(project, state, nowSec(), audio, fade));
+    if (project && state) {
+      engine.warmUp(); // scenes not launched yet: ready before their first cue
+      engine.renderLive(programFrame(project, state, nowSec(), audio, fade));
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

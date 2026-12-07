@@ -263,6 +263,47 @@ export class MetaballRuntime implements ObjectRuntime {
 
 // ---------- fracture ----------
 
+/**
+ * Pieces of recent fractures by their key, shared by every engine: cutting is slow, and the clip engines of a layered
+ * timeline (and the warm-up) fracture the same source. Cached geometries are only disposed when they drop out.
+ */
+const fractureCache = new Map<string, Fractured>();
+interface Fractured {
+  pieces: { geometry: THREE.BufferGeometry; centre: THREE.Vector3 }[];
+  /** middle of the source's bounds (pieces fly out from it) */
+  centre: THREE.Vector3;
+}
+const FRACTURE_CACHE = 8;
+
+function fracturedPieces(key: string, leaves: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[], count: number, seed: number): Fractured {
+  const hit = fractureCache.get(key);
+  if (hit) {
+    fractureCache.delete(key);
+    fractureCache.set(key, hit);
+    return hit;
+  }
+  const out: Fractured = { pieces: [], centre: new THREE.Vector3() };
+  // seeds spread through the whole source's bounds; each mesh is cut by all of them
+  const box = new THREE.Box3();
+  const surfaces = leaves.map(({ g, m }) => fractureSurface(g, m));
+  for (const surface of surfaces) box.union(surface.bounds);
+  if (!box.isEmpty()) {
+    const size = box.getSize(new THREE.Vector3());
+    box.getCenter(out.centre);
+    const seeds: THREE.Vector3[] = [];
+    for (let i = 0; i < count; i++) seeds.push(new THREE.Vector3(box.min.x + hash01(i, 1, seed) * size.x, box.min.y + hash01(i, 2, seed) * size.y, box.min.z + hash01(i, 3, seed) * size.z));
+    const cells = voronoiCells(box, seeds);
+    for (const surface of surfaces) out.pieces.push(...fracturePieces(surface, cells));
+  }
+  fractureCache.set(key, out);
+  while (fractureCache.size > FRACTURE_CACHE) {
+    const [oldest, dropped] = fractureCache.entries().next().value!;
+    fractureCache.delete(oldest);
+    for (const pc of dropped.pieces) pc.geometry.dispose(); // a runtime still showing them uploads them again
+  }
+  return out;
+}
+
 export class FractureRuntime implements ObjectRuntime {
   object = new THREE.Group();
   deform?: undefined;
@@ -289,7 +330,7 @@ export class FractureRuntime implements ObjectRuntime {
     const key = JSON.stringify([count, seed, leaves.map((l) => [l.g.uuid, l.m.elements.map((x) => +x.toFixed(4))])]);
     if (key !== this.key) {
       this.key = key;
-      this.rebuild(leaves, count, seed);
+      this.rebuild(key, leaves, count, seed);
     }
     applyTransform(this.object, p);
     applyStandardMaterial(this.outer, p);
@@ -311,30 +352,18 @@ export class FractureRuntime implements ObjectRuntime {
     }
   }
 
-  private rebuild(leaves: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[], count: number, seed: number): void {
-    for (const pc of this.pieces) (this.object.remove(pc.mesh), pc.mesh.geometry.dispose());
+  private rebuild(key: string, leaves: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[], count: number, seed: number): void {
+    for (const pc of this.pieces) this.object.remove(pc.mesh);
     this.pieces = [];
     if (!leaves.length) return;
-    // seeds spread through the whole source's bounds; each mesh is cut by all of them
-    const box = new THREE.Box3();
-    const surfaces = leaves.map(({ g, m }) => fractureSurface(g, m));
-    for (const surface of surfaces) box.union(surface.bounds);
-    if (box.isEmpty()) return;
-    const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
-    const seeds: THREE.Vector3[] = [];
-    for (let i = 0; i < count; i++) seeds.push(new THREE.Vector3(box.min.x + hash01(i, 1, seed) * size.x, box.min.y + hash01(i, 2, seed) * size.y, box.min.z + hash01(i, 3, seed) * size.z));
-    const cells = voronoiCells(box, seeds);
-    let k = 0;
-    for (const surface of surfaces) {
-      for (const { geometry, centre: c } of fracturePieces(surface, cells)) {
-        const mesh = new THREE.Mesh(geometry, [this.outer, this.inner]);
-        this.object.add(mesh);
-        const dir = c.clone().sub(centre);
-        if (dir.lengthSq() < 1e-8) dir.set(0, 1, 0);
-        this.pieces.push({ mesh, centre: c, dir: dir.normalize(), axis: new THREE.Vector3(hash01(k, 4, seed) - 0.5, hash01(k, 5, seed) - 0.5, hash01(k, 6, seed) - 0.5).normalize(), spin: 0.5 + hash01(k, 7, seed) });
-        k++;
-      }
-    }
+    const { pieces, centre } = fracturedPieces(key, leaves, count, seed);
+    pieces.forEach(({ geometry, centre: c }, k) => {
+      const mesh = new THREE.Mesh(geometry, [this.outer, this.inner]);
+      this.object.add(mesh);
+      const dir = c.clone().sub(centre);
+      if (dir.lengthSq() < 1e-8) dir.set(0, 1, 0);
+      this.pieces.push({ mesh, centre: c, dir: dir.normalize(), axis: new THREE.Vector3(hash01(k, 4, seed) - 0.5, hash01(k, 5, seed) - 0.5, hash01(k, 6, seed) - 0.5).normalize(), spin: 0.5 + hash01(k, 7, seed) });
+    });
   }
 
   /** Every piece is a physics body of its own. */
@@ -343,7 +372,7 @@ export class FractureRuntime implements ObjectRuntime {
   }
 
   dispose(): void {
-    for (const pc of this.pieces) pc.mesh.geometry.dispose();
+    // the pieces' geometries belong to the shared cache
     this.outer.dispose();
     this.inner.dispose();
   }
